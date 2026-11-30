@@ -101,6 +101,7 @@ const DEFAULTS = {
   riskPct: 0.5,
   stopMult: 1,              // stop distance in ATRs
   minScore: 40,             // minimum |lean| for a setup to count as actionable
+  signalGuard: true,        // hold back a Buy or Sell that the price has already moved against
   expireHours: 4,           // journal entries not resolved by then are closed at market
   dailyLossPct: 2,          // your own daily loss limit, % of equity (used by the risk basket)
   leverage: 20,             // ASSUMED leverage for margin estimates. Set to your broker's real rate for each product
@@ -286,12 +287,28 @@ function analyze(candles, s, fallbackSpread, nowMs) {
     dir = -1; setup = 'Trend short (extended)';
   }
   lean = Math.round(clamp(lean, -100, 100));
+  // A trend-following Buy or Sell is held back at Hold when the price has moved against it. The averages that drive the lean lag, so for a while
+  // after a reversal they still point the old way. It is held back if price has fallen through BOTH the 20 and 50-period averages (or risen through
+  // both, for a Sell), or if the last hour moved sharply the other way. Pullback, range-fade and exhaustion setups are exempt, because buying a drop
+  // or selling a spike is exactly what they are for. This can only remove a label, never create one.
+  const hourN = Math.max(2, Math.round(60 / gm));
+  const move1h = candles.length > hourN ? (price - closes[closes.length - 1 - hourN]) / (atr * Math.sqrt(hourN)) : 0;      // the last hour's move, in units of a typical hour
+  let guard = null;
+  if (s.signalGuard !== false && lean !== 0 && !/^(Exhaustion|Pullback|Range fade)/.test(setup)) {      // s.signalGuard is true unless it was switched off
+    const buy = lean > 0;
+    const brokeBoth = buy ? (price < ema20 && price < ema50) : (price > ema20 && price > ema50);
+    const sharp = buy ? move1h <= -1.5 : move1h >= 1.5;
+    if (brokeBoth || sharp) {
+      guard = 'Held at Hold: the price ' + (brokeBoth ? (buy ? 'is below' : 'is above') + ' both its 20 and 50-period averages' : (buy ? 'fell ' : 'rose ') + Math.abs(move1h).toFixed(1) + 'x a typical hour in the last hour') + ', against a ' + (buy ? 'Buy' : 'Sell') + ' lean that comes from slower measures. Wait for it to settle.';
+      lean = 0;
+    }
+  }
   const actionable = entryType && dir !== 0 && Math.sign(lean) === dir && Math.abs(lean) >= s.minScore;
 
   return {
     price, dayOpen, dayHigh, dayLow, vwap, ema20, ema50, rsi, atr, adx, rvol,
     spread, spreadReal: haveRealSpread, pdh, pdl, pdc,
-    lean, setup, dir, entryType, actionable, regime, dev,
+    lean, setup, dir, entryType, actionable, regime, dev, guard, move1h,
     parts: { trend: trendPts, vwap: vwapPts, momentum: momPts, rsi: rsiPts },
     lastT: last.t, fetchedAt: nowMs
   };
@@ -504,7 +521,7 @@ function basketAssess(pos, s, info) {
 function signalLabel(a, eligible) {
   const lean = a.lean;
   let tier = lean >= 60 ? 2 : lean >= 30 ? 1 : lean <= -60 ? -2 : lean <= -30 ? -1 : 0;
-  let note = 'Lean ' + lean + ' (Strong needs 60+ with a ready setup; Moderate needs 30+)';
+  let note = a.guard || ('Lean ' + lean + ' (Strong needs 60+ with a ready setup; Moderate needs 30+)');
   if (Math.abs(tier) === 2 && !(eligible && a.actionable && a.dir === Math.sign(tier))) {
     tier = Math.sign(tier);
     note = 'Lean ' + lean + ' is strong, but there is no ready, aligned, acceptable-risk setup behind it, so it is capped at Moderate';
@@ -658,7 +675,7 @@ function buildTrackerEntry(sym, data, s, spreadPct, nowMs) {
   const candles = (data.candles || []).map(c => ({ t: c[0], o: c[1], h: c[2], l: c[3], c: c[4], v: c[5] || 0, bid: null, ask: null }));
   if (!candles.length) return { symbol: sym, name: data.name, type: data.type, error: 'eToro returned no candles' };
   const last = candles[candles.length - 1];
-  const a = analyze(candles, { gran: 'M15', rolloverUtc: s.rolloverUtc, minScore: s.minScore }, last.c * spreadPct / 100, nowMs);
+  const a = analyze(candles, { gran: 'M15', rolloverUtc: s.rolloverUtc, minScore: s.minScore, signalGuard: s.signalGuard }, last.c * spreadPct / 100, nowMs);
   if (a.error) return { symbol: sym, name: data.name, type: data.type, error: a.error };
   const isStock = /stock/i.test(data.type || '');
   const hi = Math.max(...candles.map(c => c.h));
@@ -2191,6 +2208,7 @@ function App() {
           <input type="number" step="0.25" className="num" value=${settings.stopMult} onChange=${(e) => upd('stopMult', Math.max(0.25, +e.target.value || 1))} /></label>
         <label className="flex flex-col gap-1"><span className="muted">Minimum lean to flag a setup (0-100)</span>
           <input type="number" className="num" value=${settings.minScore} onChange=${(e) => upd('minScore', clamp(+e.target.value || 0, 0, 100))} /></label>
+        <label className="flex items-center gap-2 md:col-span-2"><input type="checkbox" checked=${settings.signalGuard !== false} onChange=${(e) => upd('signalGuard', e.target.checked)} /><span className="muted">Hold back a Buy or Sell that the price has already moved against (recommended)</span></label>
         <label className="flex flex-col gap-1"><span className="muted">Journal entry expires after (hours)</span>
           <input type="number" min="1" className="num" value=${settings.expireHours} onChange=${(e) => upd('expireHours', Math.max(1, +e.target.value || 4))} /></label>
         <label className="flex flex-col gap-1"><span className="muted">Daily loss limit (% of equity)</span>
