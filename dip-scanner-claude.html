@@ -987,6 +987,84 @@ function ltChartSvg(r, W, H) {
     '</svg>';
 }
 
+/* ---------- News: headlines and filings for one ticker, and a "news or no news" reading of a big move ---------- */
+const NEWS_KEY = 'dts2_news_cache';
+function useNews() {
+  const [store, setStore] = useState(() => { const o = loadJSON(NEWS_KEY, {}); for (const k of Object.keys(o)) o[k] = { data: o[k].data, at: o[k].at }; return o; });   // a load that was interrupted must not stay "loading"
+  useEffect(() => {
+    const keep = Object.entries(store).filter(([, v]) => v && v.data).sort((a, b) => b[1].at - a[1].at).slice(0, 60);
+    saveJSON(NEWS_KEY, Object.fromEntries(keep.map(([k, v]) => [k, { data: v.data, at: v.at }])));
+  }, [store]);
+  const load = useCallback(async (sym, name, force) => {
+    setStore(p => ({ ...p, [sym]: { ...(p[sym] || {}), loading: true, error: null } }));
+    try {
+      const t = loadJSON(TR_KEYS.cfg, {}), base = normalizeBase(t.workerUrl);
+      if (!base || !String(t.workerKey || '').trim()) throw new Error('Set your Worker address and access key first: open the Stock tracker tab, then Settings.');
+      let r;
+      try { r = await fetch(base + '/api/news?symbol=' + encodeURIComponent(sym) + '&name=' + encodeURIComponent(trShort(name || '')) + (force ? '&refresh=1' : ''), { headers: { 'x-access-key': String(t.workerKey).trim() } }); }
+      catch (e) { throw new Error('Could not reach the Worker. Check its address, and that DASHBOARD_ORIGIN lists this website.'); }
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 401) throw new Error('The Worker rejected the access key');
+      if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      setStore(p => ({ ...p, [sym]: { data: j, at: Date.now() } }));
+    } catch (e) { setStore(p => ({ ...p, [sym]: { ...(p[sym] || {}), loading: false, error: e.message } })); }
+  }, []);
+  return [store, load];
+}
+
+// A big move is one that is large for this stock: at least 2.5%, and at least 1.5 times its typical daily range.
+function bigMoveOf(candles) {
+  if (!candles || candles.length < 16) return null;
+  const n = candles.length, last = candles[n - 1].c, prev = candles[n - 2].c;
+  if (!(prev > 0) || !(last > 0)) return null;
+  const atr = atrWilder(candles.slice(0, n - 1), 14);                          // the typical range BEFORE today, so today's own move does not raise the bar
+  return { chg: (last / prev - 1) * 100, thr: atr ? Math.max(2.5, 1.5 * atr / prev * 100) : 3 };
+}
+
+// Reads a big move against the headlines. This is context for a human, not a forecast: the research behind it is an average over many
+// stocks, it is weak for any single stock, and these free feeds miss and lag stories, so "no news found" is not proof of no news.
+function newsTagFor(chg, thr, d, nowMs) {
+  if (chg == null || !isFinite(chg) || Math.abs(chg) < thr) return null;
+  const drop = chg < 0, what = (drop ? 'drop' : 'rise') + ' of ' + fmtSigned(chg, 1) + '%';
+  if (!d || !d.anyOk) return { kind: 'unknown', cls: 'muted', title: 'Big move: news not checked', text: 'The ' + what + ' is large for this stock. Load the news to see whether it came with headlines or filings.' };
+  const recent = (d.headlines || []).filter(h => nowMs - h.ts < 36 * 3600000);
+  const filings = (d.filings || []).filter(f => nowMs - f.ts < 3 * 86400000 && !(f.what.length === 1 && f.what[0] === 'Exhibits only'));
+  const neg = recent.filter(h => h.tone === 'negative').length + filings.filter(f => f.serious).length, pos = recent.filter(h => h.tone === 'positive').length;
+  const n = recent.length + filings.length;
+  const crude = ' The tone is a crude word count, so read the headlines yourself.';
+  if (n === 0) return drop
+    ? { kind: 'quiet-drop', cls: 'up', title: 'No news found for this drop', text: 'No headlines or filings in the last day and a half. In studies, big drops with no identifiable news have tended to partly reverse over the following days, more than drops on news. That is an average across many stocks, not a forecast, and a free feed can miss or lag a story, so this does not prove nothing happened.' }
+    : { kind: 'quiet-rise', cls: 'warn', title: 'No news found for this rise', text: 'No headlines or filings in the last day and a half. In studies, big rises with no identifiable news have tended to fade over the following days. That is an average, not a forecast, and a free feed can miss a story.' };
+  if (drop && neg > pos) return { kind: 'news-drop-bad', caution: true, cls: 'down', title: 'News-driven drop, negative tone', text: 'There is news behind this ' + what + ', and it reads negative (' + neg + ' negative' + (filings.some(f => f.serious) ? ', including a serious SEC filing' : '') + ' of ' + n + ' items). In studies, drops on bad news have tended to keep drifting lower for days instead of snapping back, so treat a dip-buy here with extra caution.' + crude };
+  if (drop) return { kind: 'news-drop', cls: 'warn', title: 'News on this drop, tone mixed', text: 'There is news, so this is not a quiet drop, but the headlines do not read clearly negative. Read them to judge whether the company’s outlook changed. A drop that does change the outlook is not a bargain.' + crude };
+  return { kind: 'news-rise', cls: 'muted', title: 'News-driven rise', text: 'There is news behind this ' + what + '. Moves on news have tended to continue a little rather than reverse, but the effect is small and fades. Read the headlines.' + crude };
+}
+
+function NewsPanel({ sym, name, chg, thr, store, load }) {
+  const st = store[sym] || {}, d = st.data, nowMs = Date.now();
+  const tag = newsTagFor(chg, thr, d, nowMs);
+  const toneCls = (t) => t === 'negative' ? 'down' : t === 'positive' ? 'up' : 'muted';
+  const bad = d && Object.entries(d.sources || {}).filter(([, v]) => v !== 'ok' && !/^off|^not a US/.test(v));
+  return html`
+    <div className="mt-6 pt-4" style=${{ borderTop: '1px solid var(--line)' }} data-testid="news-panel">
+      <div className="flex flex-wrap items-center gap-3 mb-1">
+        <div className="font-medium">News and headlines</div>
+        <button className="btn" disabled=${!!st.loading} onClick=${() => load(sym, name, !!d)}>${st.loading ? 'Loading...' : d ? 'Refresh' : 'Load news'}</button>
+        ${d && html`<span className="muted text-xs">last ${d.hours} hours · ${d.cached ? 'saved copy, ' : ''}checked ${fmtAge(Date.now() - st.at)} ago</span>`}
+      </div>
+      <div className="muted text-xs mb-2">Recent headlines and SEC 8-K filings, to tell a move that has a reason from one that does not. This is context, not a prediction, and it does not change the rating or any signal.</div>
+      ${st.error && html`<div className="text-sm mb-2 down">${st.error}</div>`}
+      ${tag && html`<div className="text-sm mb-3 p-2" style=${{ border: '1px solid var(--line)', borderRadius: 6 }} data-testid="news-tag"><div className=${'font-medium ' + tag.cls}>${tag.title}</div><div className="muted">${tag.text}</div></div>`}
+      ${!d && !st.error && html`<div className="muted text-sm">Press Load news. It checks Yahoo Finance and Google News (free, unofficial feeds) and the SEC.</div>`}
+      ${d && d.headlines.length === 0 && d.filings.length === 0 && html`<div className="muted text-sm">No headlines or filings found in the last ${d.hours} hours. The free feeds can miss stories, so that is not proof that nothing happened.</div>`}
+      ${d && d.headlines.length > 0 && html`<ul className="text-sm space-y-1 mb-2" style=${{ listStyle: 'none', paddingLeft: 0 }}>${d.headlines.slice(0, 10).map((h, i) => html`<li key=${i}><span className=${toneCls(h.tone)} title=${h.tone + ' tone (crude word count)'}>●</span> <a href=${h.url} target="_blank" rel="noopener noreferrer" className="underline">${h.title}</a> <span className="muted text-xs">${h.source ? h.source + ' · ' : ''}${fmtAge(nowMs - h.ts)} ago</span></li>`)}</ul>`}
+      ${d && d.filings.length > 0 && html`<div className="font-medium mt-2 mb-1">Recent SEC 8-K filings</div><ul className="text-sm space-y-1 mb-2" style=${{ listStyle: 'none', paddingLeft: 0 }}>${d.filings.map((f, i) => html`<li key=${i}><span className=${f.serious ? 'warn' : 'muted'}>■</span> ${f.filed}: ${f.what.join(', ')} <a href=${f.url} target="_blank" rel="noopener noreferrer" className="underline muted text-xs">view</a></li>`)}</ul>`}
+      ${d && d.headlines.length > 0 && html`<div className="muted text-xs mb-1">Overall tone of these headlines: ${d.tone.label} (${d.tone.neg} negative, ${d.tone.pos} positive). It counts words like "plunge" or "beats", so it misses sarcasm and context.</div>`}
+      ${bad && bad.length > 0 && html`<div className="muted text-xs mb-1">Could not read: ${bad.map(([k, v]) => k + ' (' + v + ')').join(', ')}.</div>`}
+      <div className="muted text-xs mt-2">Research is mixed and modest: one study found stocks keep drifting after bad news and reverse after big moves with no news, another found the pattern missing in 2000 to 2012, and prices absorb most news within minutes. Upcoming earnings dates are not included, so check them yourself before buying a dip.</div>
+    </div>`;
+}
+
 /* ---------- Ownership activity: plain-English reading of the SEC data the Worker returns ---------- */
 const secMoney = (n) => !isFinite(n) || n == null ? '-' : n >= 1e9 ? '$' + (n / 1e9).toFixed(2) + ' billion' : n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + ' million' : n >= 1e3 ? '$' + (n / 1e3).toFixed(0) + 'k' : '$' + Math.round(n);
 function secInsiderLines(ins) {
@@ -1311,6 +1389,7 @@ function TrackerTab({ settings, events, now }) {
   const [sort, setSort] = useState({ key: 'lean', dir: 'desc' });
   const [filter, setFilter] = useState('all');
   const [selected, setSelected] = useState(null);
+  const [news, loadNews] = useNews();
   const [showSettings, setShowSettings] = useState(() => !loadJSON(TR_KEYS.cfg, null));
   const [q, setQ] = useState('');
   const [found, setFound] = useState(null);
@@ -1528,6 +1607,7 @@ function TrackerTab({ settings, events, now }) {
           <div className="flex flex-wrap gap-6">${planCol(sel, 1)}${planCol(sel, -1)}</div>
           <div className="muted text-xs mt-3">Share counts assume you can buy fractional or whole shares at the entry price and round down to what eToro allows. Overnight trading is thinner, so the risk rating adds points outside regular US hours.</div></div>
       </div>
+      <${NewsPanel} sym=${sel.symbol} name=${sel.name} chg=${sel.chgPct} thr=${3} store=${news} load=${loadNews} />
     </div>`}
 
     <div className="panel p-4 text-sm muted leading-relaxed">
@@ -1567,6 +1647,7 @@ function LongTermTab({ settings }) {
   const [funds, setFunds] = useState(() => loadJSON(LT_KEYS.funds, null));
   useEffect(() => saveJSON(LT_KEYS.funds, funds), [funds]);
   const [secBusy, setSecBusy] = useState('');
+  const [news, loadNews] = useNews();
 
   const workerCall = async (path) => {
     const t = loadJSON(TR_KEYS.cfg, {});
@@ -1598,7 +1679,7 @@ function LongTermTab({ settings }) {
 
   const analyse = (sym, candles, meta, horizon) => {
     const r = ltAnalyse(candles, { symbol: sym, horizonMonths: horizon, nowMs: Date.now() });
-    return r.error ? { symbol: sym, name: meta.name, type: meta.type, error: r.error } : { ...r, name: meta.name || sym, type: meta.type || '' };
+    return r.error ? { symbol: sym, name: meta.name, type: meta.type, error: r.error } : { ...r, name: meta.name || sym, type: meta.type || '', mv: bigMoveOf(candles) };
   };
 
   const refresh = useCallback(async () => {
@@ -1727,7 +1808,7 @@ function LongTermTab({ settings }) {
             if (r.pending) return html`<tr key=${r.symbol} className="row" style=${{ cursor: 'default' }}><td className="font-medium">${r.symbol}</td><td colSpan="10" className="muted">No analysis yet. Press Update analysis.</td></tr>`;
             if (r.error) return html`<tr key=${r.symbol} className="row" style=${{ cursor: 'default' }}><td className="font-medium">${r.symbol}</td><td colSpan="10" className=${/Only \d+ daily candles/.test(r.error) ? 'warn' : 'down'}>${r.error}${r.similar && r.similar.length ? html`<span className="muted"> Similar on eToro: ${r.similar.map(x => x.symbol + (x.name ? ' (' + trShort(x.name) + ')' : '')).join(', ')}.</span>` : ''} <button className="btn ml-2" onClick=${() => removeSymbol(r.symbol)}>Remove</button></td></tr>`;
             return html`<tr key=${r.symbol} className=${'row ' + (selected === r.symbol ? 'sel' : '')} onClick=${() => setSelected(r.symbol)}>
-              <td><div className="font-medium">${r.symbol}</div><div className="muted text-xs">${trShort(r.name)}</div>${(() => { const tg = secTag(sec[r.symbol] && sec[r.symbol].data); return tg ? html`<div className=${'text-xs ' + (tg.cluster ? 'up' : 'muted')} title="Open-market insider trades in the last 90 days (SEC Form 4)">${tg.cluster ? '\u25CF cluster buy \u00B7 ' : ''}${tg.text}</div>` : null; })()}</td>
+              <td><div className="font-medium">${r.symbol}</div><div className="muted text-xs">${trShort(r.name)}</div>${(() => { const nt = r.mv && news[r.symbol] && news[r.symbol].data ? newsTagFor(r.mv.chg, r.mv.thr, news[r.symbol].data, Date.now()) : null; return nt && nt.caution && (r.rating === 'Buy now' || r.rating === 'Accumulate on dips') ? html`<div className="text-xs down" title=${nt.text}>\u26A0 news-driven drop: check before buying</div>` : null; })()}${(() => { const tg = secTag(sec[r.symbol] && sec[r.symbol].data); return tg ? html`<div className=${'text-xs ' + (tg.cluster ? 'up' : 'muted')} title="Open-market insider trades in the last 90 days (SEC Form 4)">${tg.cluster ? '\u25CF cluster buy \u00B7 ' : ''}${tg.text}</div>` : null; })()}</td>
               <td><span className=${'tag ' + ltRatingCls(r.rating)} style=${{ fontWeight: r.rating === 'Buy now' ? 600 : 400, borderColor: r.rating === 'Buy now' ? 'var(--up)' : 'var(--line)' }}>${r.rating}</span></td>
               <td className="num text-right">${fmtPx(r.price)}</td>
               <td><span className=${r.trend.score >= 35 ? 'up' : r.trend.score <= -35 ? 'down' : 'muted'}>${r.trend.label}</span></td>
@@ -1789,6 +1870,7 @@ function LongTermTab({ settings }) {
           <div className="flex justify-between py-0.5"><span className="muted">Worst fall in the data</span><span className="num">${pctTxt(sel.maxDD)}</span></div>
           <div className="flex justify-between py-0.5"><span className="muted">Trend score</span><span className="num">${sel.trend.score}</span></div></div>
       </div>
+      <${NewsPanel} sym=${sel.symbol} name=${sel.name} chg=${sel.mv ? sel.mv.chg : null} thr=${sel.mv ? sel.mv.thr : 3} store=${news} load=${loadNews} />
       <div className="mt-6 pt-4" style=${{ borderTop: '1px solid var(--line)' }}>
         <div className="flex flex-wrap items-center gap-3 mb-1">
           <div className="font-medium">Ownership activity (SEC filings)</div>
