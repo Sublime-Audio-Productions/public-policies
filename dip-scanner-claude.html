@@ -675,12 +675,13 @@ function buildTrackerEntry(sym, data, s, spreadPct, nowMs) {
   const candles = (data.candles || []).map(c => ({ t: c[0], o: c[1], h: c[2], l: c[3], c: c[4], v: c[5] || 0, bid: null, ask: null }));
   if (!candles.length) return { symbol: sym, name: data.name, type: data.type, error: 'eToro returned no candles' };
   const last = candles[candles.length - 1];
-  const a = analyze(candles, { gran: 'M15', rolloverUtc: s.rolloverUtc, minScore: s.minScore, signalGuard: s.signalGuard }, last.c * spreadPct / 100, nowMs);
+  const gran = s.gran === 'M5' ? 'M5' : 'M15';                       // candle size: 5 minutes reacts sooner than 15 but changes its mind about three times as often
+  const a = analyze(candles, { gran, rolloverUtc: s.rolloverUtc, minScore: s.minScore, signalGuard: s.signalGuard }, last.c * spreadPct / 100, nowMs);
   if (a.error) return { symbol: sym, name: data.name, type: data.type, error: a.error };
   const isStock = /stock/i.test(data.type || '');
   const hi = Math.max(...candles.map(c => c.h));
   return {
-    symbol: sym, name: data.name || sym, type: data.type || '', exchange: data.exchange || '', a, isStock, is247: is247(sym, data.name),
+    symbol: sym, name: data.name || sym, type: data.type || '', exchange: data.exchange || '', gran, a, isStock, is247: is247(sym, data.name),
     refClose: isStock ? lastRegularClose(candles) : a.pdc,            // stocks: last regular close; others: prior trading day's close
     dipPct: (a.price / hi - 1) * 100, windowHigh: hi, windowDays: (last.t - candles[0].t) / 86400000, fetchedAt: nowMs
   };
@@ -689,7 +690,7 @@ function buildTrackerEntry(sym, data, s, spreadPct, nowMs) {
 // ctx: { equity, riskPct, stopMult, eventActive, eventMinutes }
 function buildTrackerRow(e, ctx, nowMs) {
   const a = e.a;
-  const stale = nowMs - a.lastT > 45 * 60000;                        // 3 candles of 15 minutes
+  const stale = nowMs - a.lastT > Math.max(3 * GRAN_MIN[e.gran || 'M15'], 10) * 60000;     // 3 candles old (45 minutes for 15-minute candles)
   const dataOld = nowMs - e.fetchedAt > 180000;
   const wide = a.spread > 0.25 * a.atr;
   const core = e.isStock ? sessionInfo('ny', nowMs).isOpen : true;   // regular US hours are "core"; overnight trading is thinner
@@ -1368,7 +1369,7 @@ function ResearchTab() {
    STOCK TRACKER TAB  (eToro 24/5 tickers, fetched through your alerts Worker so the eToro keys never sit in this page)
 ===================================================================== */
 const TR_KEYS = { cfg: 'dts2_tracker', cache: 'dts2_tracker_cache' };
-const TR_DEFAULT = { workerUrl: '', workerKey: '', symbols: TRACKER_DEFAULT_SYMBOLS.join('\n'), spreadPct: 0.05, refreshSec: 60, auto: false };
+const TR_DEFAULT = { workerUrl: '', workerKey: '', symbols: TRACKER_DEFAULT_SYMBOLS.join('\n'), spreadPct: 0.05, refreshSec: 60, auto: false, gran: 'M15' };
 const trShort = (n) => String(n || '').replace(/,?\s+(Corporation|Corp\.?|Incorporated|Inc\.?|Limited|Ltd\.?|plc)\.?$/i, '');
 
 async function trPool(items, n, fn) {
@@ -1408,11 +1409,11 @@ function TrackerTab({ settings, events, now }) {
     await trPool(symbols, 3, async (sym) => {
       let entry;
       try {
-        const r = await fetch(base + '/api/etoro/candles?symbol=' + encodeURIComponent(sym) + '&count=480&interval=FifteenMinutes', { headers: { 'x-access-key': c.workerKey.trim() } });
+        const r = await fetch(base + '/api/etoro/candles?symbol=' + encodeURIComponent(sym) + '&count=' + (c.gran === 'M5' ? 1000 : 480) + '&interval=' + (c.gran === 'M5' ? 'FiveMinutes' : 'FifteenMinutes'), { headers: { 'x-access-key': c.workerKey.trim() } });
         const j = await r.json().catch(() => ({}));
         if (r.status === 401) entry = { symbol: sym, error: 'The Worker rejected the access key' };
         else if (!r.ok) entry = { symbol: sym, error: j.error || ('HTTP ' + r.status), similar: j.similar };
-        else entry = buildTrackerEntry(sym, j, st, Number(c.spreadPct) || 0, Date.now());
+        else entry = buildTrackerEntry(sym, j, { ...st, gran: c.gran }, Number(c.spreadPct) || 0, Date.now());
       } catch (e) { entry = { symbol: sym, error: 'Could not reach the Worker. Check its address, and that DASHBOARD_ORIGIN on the Worker lists this website.' }; }
       done++; if (entry.error) failed++;
       setProgress('Fetched ' + done + '/' + symbols.length + ' (' + sym + ')');
@@ -1526,6 +1527,8 @@ function TrackerTab({ settings, events, now }) {
           <textarea rows="9" value=${cfg.symbols} onChange=${(e) => upd('symbols', e.target.value)}></textarea></label>
         <label className="flex flex-col gap-1"><span className="muted">Assumed spread (% of price). eToro chart data has no bid/ask</span>
           <input type="number" step="0.01" min="0" className="num" value=${cfg.spreadPct} onChange=${(e) => upd('spreadPct', Math.max(0, +e.target.value || 0))} /></label>
+        <label className="flex flex-col gap-1"><span className="muted">Candle size. 5 minutes reacts sooner but changes its mind about three times as often</span>
+          <select value=${cfg.gran || 'M15'} onChange=${(e) => { upd('gran', e.target.value); setEntries({}); }}><option value="M15">15 minutes</option><option value="M5">5 minutes (faster, noisier)</option></select></label>
       </div>
       <div className="mt-4 text-sm">
         <div className="muted mb-1">Find an exact eToro symbol</div>
@@ -1596,7 +1599,7 @@ function TrackerTab({ settings, events, now }) {
     <div className="panel p-4 mb-4">
       <div className="flex flex-wrap justify-between gap-2 mb-3">
         <h2 className="text-lg font-semibold">${sel.symbol}: levels and risk <span className="muted text-sm font-normal">${trShort(sel.name)} \u00B7 ${sel.type}${sel.exchange ? ' \u00B7 ' + sel.exchange : ''}</span></h2>
-        <div className="muted text-sm">ATR(15m) <span className="num text-[var(--text)]">${fmtPx(sel.a.atr)}</span> \u00B7 ${sel.windowDays.toFixed(1)} days of candles \u00B7 window high <span className="num text-[var(--text)]">${fmtPx(sel.windowHigh)}</span></div>
+        <div className="muted text-sm">ATR(${sel.gran === 'M5' ? '5m' : '15m'}) <span className="num text-[var(--text)]">${fmtPx(sel.a.atr)}</span> \u00B7 ${sel.windowDays.toFixed(1)} days of candles \u00B7 window high <span className="num text-[var(--text)]">${fmtPx(sel.windowHigh)}</span></div>
       </div>
       <div className="flex flex-wrap gap-6">
         <div className="flex-1 min-w-[240px]"><div className="muted text-sm mb-1">Level ladder</div>
