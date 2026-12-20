@@ -46,6 +46,15 @@
   .prov { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; margin-bottom:12px; }
   .prov > div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; }
   .prov b { font-size:13px; }
+  .sent { display:inline-block; min-width:54px; text-align:center; font-weight:700; padding:2px 8px; border-radius:6px; border:1px solid var(--line); }
+  .sp { color:var(--good); border-color:var(--good); } .sn { color:var(--bad); border-color:var(--bad); } .s0 { color:var(--muted); }
+  .chip { font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
+  .st-confirmed { color:var(--good); border-color:var(--good); } .st-opinion, .st-speculation { color:var(--warn); border-color:var(--warn); }
+  details.more { margin-top:8px; font-size:13px; } details.more summary { cursor:pointer; color:var(--accent); }
+  details.more h4 { margin:10px 0 4px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  details.more ul { margin:0; padding-left:18px; } details.more p { margin:2px 0; }
+  .split { border-left:3px solid var(--line); padding-left:10px; margin-top:6px; }
+  .split.ai { border-left-color:var(--warn); }
   footer { padding:16px; color:var(--muted); font-size:12px; text-align:center; }
   @media (max-width:640px) {
     table, thead, tbody, tr, th, td { display:block; }
@@ -86,11 +95,11 @@
 <script>
 const TABS = [
   ['universe','NASDAQ Technology Stocks',true], ['history','Membership History',true], ['news','News Feed',true],
-  ['overview','Market Overview',false], ['screener','Stock Screener',false], ['news','AI News Intelligence',false],
+  ['overview','Market Overview',false], ['screener','Stock Screener',false], ['ai','AI News Intelligence',true],
   ['radar','Emerging Technology Radar',false], ['sector','Sector Intelligence',false], ['calendar','Catalyst Calendar',false],
   ['alerts','Alerts and Watchlists',false],
 ];
-const S = { tab:'universe', data:null, hist:null, news:null, nstat:null, nerr:null, nh:48, nt:'', ntier:4, ncat:'', q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
+const S = { ai:null, aistat:null, aerr:null, ah:48, at:'', aconf:0, acat:'', amap:{}, tab:'universe', data:null, hist:null, news:null, nstat:null, nerr:null, nh:48, nt:'', ntier:4, ncat:'', q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cfg = () => { try { return JSON.parse(localStorage.getItem('tiCfg') || '{}'); } catch { return {}; } };
@@ -119,7 +128,18 @@ async function loadNews() {
   if (S.ncat) q.set('category', S.ncat);
   try { [S.news, S.nstat] = await Promise.all([api('/api/intel/news?' + q), api('/api/intel/news/status')]); }
   catch (e) { S.nerr = e.message; }
+  try { const a = await api('/api/intel/analysis?hours=' + S.nh + '&limit=200'); S.amap = Object.fromEntries(a.analyses.map((x) => [x.clusterKey, x])); } catch { S.amap = {}; }   // older Workers without AI analysis just show no chips
   if (S.tab === 'news') render();
+}
+
+async function loadAi() {
+  S.aerr = null;
+  const q = new URLSearchParams({ hours: S.ah, limit: 100, minConfidence: S.aconf });
+  if (S.at) q.set('ticker', S.at.trim().toUpperCase());
+  if (S.acat) q.set('category', S.acat);
+  try { [S.ai, S.aistat] = await Promise.all([api('/api/intel/analysis?' + q), api('/api/intel/analysis/status')]); }
+  catch (e) { S.aerr = e.message; }
+  if (S.tab === 'ai') render();
 }
 
 function ago(iso) {
@@ -187,6 +207,10 @@ function historyView() {
   <p class="muted" style="font-size:12px">History starts from the first sync, so the first-run date is recorded as the initial "added" date for existing members.</p>`;
 }
 
+const sgn = (n) => (n > 0 ? '+' : '') + n;
+const sentCls = (n) => n >= 20 ? 'sp' : n <= -20 ? 'sn' : 's0';
+const CLS = { very_positive:'Very positive', positive:'Positive', neutral:'Neutral', negative:'Negative', very_negative:'Very negative' };
+const STAT = { confirmed:'Confirmed', opinion:'Opinion', speculation:'Speculation', unverified:'Unverified' };
 const safeHref = (u) => /^https?:\/\//i.test(u) ? u : '#';
 const TIERS = { 1:'Primary / company-issued', 2:'Major outlet', 3:'Aggregator / commentary', 4:'Unrated' };
 
@@ -213,6 +237,7 @@ function newsView() {
       <div class="meta"><span>${esc(a.source)}</span><span class="tier t${a.bestTier}" title="${esc(TIERS[a.bestTier])}">Tier ${a.bestTier}: ${esc(TIERS[a.bestTier])}</span>
         <span>${esc(ago(a.publishedAt))}${a.timeFlag !== 'ok' ? ' (time estimated)' : ''}</span>
         ${a.tickers.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        ${S.amap[a.clusterKey] ? `<span class="sent ${sentCls(S.amap[a.clusterKey].sentimentScore)}" title="AI sentiment: ${esc(CLS[S.amap[a.clusterKey].sentimentClass])}, confidence ${S.amap[a.clusterKey].confidence}">AI ${sgn(S.amap[a.clusterKey].sentimentScore)}</span>` : ''}
         ${a.isRepeat ? `<span class="rep" title="Several articles about the same announcement. They are not independent catalysts.">${a.reports} reports, one announcement</span>` : ''}
         <span>${esc(a.attribution || '')}</span></div>
       ${a.summary ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(a.summary)}</div>` : ''}</div>`).join('')
@@ -221,13 +246,54 @@ function newsView() {
     '<p class="muted" style="font-size:12px">Each row is one announcement; repeated coverage is grouped, not counted as separate catalysts. Sentiment and AI analysis arrive in Phase 3. Always open the original source before acting.</p>';
 }
 
+function aiView() {
+  const st = S.aistat, d = S.ai;
+  const banner = '<div class="banner warn">AI-generated interpretation of headlines and short snippets (not full articles). It can be wrong, is not verified and is not investment advice. Open the original sources before acting.</div>';
+  const stat = st ? `<div class="banner ${st.enabled ? '' : 'err'}">
+      ${st.enabled ? `<span class="dot ok"></span>Model <b>${esc(st.model)}</b> &middot; analysed ${st.counts.ok || 0} &middot; waiting ${st.pendingLast48h} &middot; failed ${(st.counts.failed || 0) + (st.counts.gave_up || 0)}
+      <br><span class="muted">Today (UTC): ${st.today.neurons} of ${st.today.capNeurons} neurons used by this Worker (free allowance ${st.today.freeAllowance}); ${st.today.calls} calls, ${st.today.failures} failed.</span>`
+      : `<span class="dot bad"></span>AI is not enabled on the Worker. Add <code>[ai] binding = "AI"</code> to wrangler.toml and deploy.`}
+      ${st.last && st.last.status !== 'ok' && st.last.error ? `<br><span style="color:var(--bad)">Latest problem: ${esc(st.last.error)}</span>` : ''}</div>` : '';
+  const cats = S.data ? S.data.categories : [];
+  const filters = `<div class="bar">
+    <input type="search" id="at" placeholder="Ticker" value="${esc(S.at)}" style="max-width:130px">
+    <select id="ah">${[[6,'6 hours'],[24,'24 hours'],[48,'2 days'],[168,'7 days'],[720,'30 days']].map(([v,l]) => `<option value="${v}" ${S.ah == v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select id="acat"><option value="">All sectors</option>${cats.map((c) => `<option ${S.acat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <select id="aconf">${[[0,'Any confidence'],[40,'Confidence 40+'],[60,'Confidence 60+']].map(([v,l]) => `<option value="${v}" ${S.aconf == v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <button class="act" id="analyse">Analyse now</button></div>`;
+  const li = (arr) => arr && arr.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="muted">None stated</p>';
+  const cards = d ? (d.analyses.length ? d.analyses.map((a) => {
+    const i = a.interpretation || {}, top = a.sources[0];
+    return `<div class="news">
+      <div class="meta" style="margin:0 0 6px"><span class="sent ${sentCls(a.sentimentScore)}">${sgn(a.sentimentScore)}</span><b>${esc(CLS[a.sentimentClass])}</b>
+        <span class="chip">Impact: ${esc(a.impactLabel)} (${a.impactScore})</span><span class="chip">Confidence ${a.confidence}</span>
+        <span class="chip st-${esc(a.infoStatus)}" title="Confirmed needs a primary or major-outlet source">${esc(STAT[a.infoStatus] || a.infoStatus)}</span>
+        <span class="chip" title="${esc(a.tierLabel || '')}">Best source: tier ${a.bestTier}</span>
+        ${a.reports > 1 ? `<span class="rep">${a.reports} reports, one announcement</span>` : ''}</div>
+      <a href="${esc(safeHref(top ? top.url : '#'))}" target="_blank" rel="noopener noreferrer">${esc(top ? top.title : '(no article)')}</a>
+      <div class="meta">${(i.affected || []).map((x) => `<span class="tag">${esc(x.ticker)} <b class="${sentCls(x.sentiment_score)}">${sgn(x.sentiment_score)}</b></span>`).join('')}
+        ${(i.technology_sectors || []).map((c) => `<span class="tag none">${esc(c)}</span>`).join('')}<span>${esc(ago(a.latestPublished))}</span></div>
+      <details class="more"><summary>Details, evidence and sources</summary>
+        <div class="split"><h4>Reported in the sources</h4>${li(a.reportedFacts)}</div>
+        <div class="split ai"><h4>AI interpretation (not verified)</h4><p>${esc(i.summary || '')}</p>
+          <p><b>Short term:</b> ${esc(i.short_term || 'n/a')}</p><p><b>Medium term:</b> ${esc(i.medium_term || 'n/a')}</p><p><b>Long term:</b> ${esc(i.long_term || 'n/a')}</p>
+          <h4>Positive catalysts</h4>${li(i.positive_catalysts)}<h4>Negative catalysts</h4>${li(i.negative_catalysts)}<h4>Risks</h4>${li(i.risks)}<h4>Supporting evidence</h4>${li(i.supporting_evidence)}</div>
+        ${a.adjustments.length ? `<h4>Checks applied by the dashboard</h4>${li(a.adjustments)}` : ''}
+        <h4>Original sources</h4><ul>${a.sources.map((x) => `<li><a href="${esc(safeHref(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a> <span class="muted">${esc(x.source)} &middot; tier ${x.tier} &middot; ${esc(ago(x.publishedAt))}</span></li>`).join('')}</ul>
+        <p class="muted" style="font-size:12px">Analysed ${esc(ago(a.analysedAt))} by ${esc(a.model)} from ${esc((a.basis || '').replace(/_/g, ' '))}. Several reports of one announcement are one catalyst, not several.</p>
+      </details></div>`; }).join('')
+    : '<p class="muted">No analysed announcements match yet. Analysis runs after each news collection (every 15 minutes), or press Analyse now.</p>') : '<p class="muted">Loading...</p>';
+  return banner + (S.aerr ? `<div class="banner err">Could not load analysis: ${esc(S.aerr)}</div>` : '') + stat + filters + cards;
+}
+
 function render() {
   tabs(); banner();
-  $('view').innerHTML = S.tab === 'history' ? historyView() : S.tab === 'news' ? newsView() : universeView();
+  $('view').innerHTML = S.tab === 'history' ? historyView() : S.tab === 'news' ? newsView() : S.tab === 'ai' ? aiView() : universeView();
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); if (S.tab === 'news') loadNews(); }
+  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); if (S.tab === 'news') loadNews(); if (S.tab === 'ai') loadAi(); }
+  if (e.target.id === 'analyse') { e.target.disabled = true; e.target.textContent = 'Analysing...'; try { await api('/api/intel/analysis/run?limit=3', 'POST'); } catch (err) { S.aerr = err.message; } await loadAi(); }
   if (e.target.id === 'collect') { e.target.disabled = true; e.target.textContent = 'Collecting...'; try { await api('/api/intel/news/collect', 'POST'); } catch (err) { S.nerr = err.message; } await loadNews(); }
   const s = e.target.closest('[data-s]'); if (s) { const k = s.dataset.s; S.dir = S.sort === k ? -S.dir : 1; S.sort = k; render(); }
 });
@@ -240,6 +306,10 @@ document.addEventListener('change', (e) => {
   if (id === 'nh') { S.nh = e.target.value; loadNews(); return; }
   if (id === 'ncat') { S.ncat = e.target.value; loadNews(); return; }
   if (id === 'ntier') { S.ntier = e.target.value; loadNews(); return; }
+  if (id === 'at') { S.at = e.target.value; loadAi(); return; }
+  if (id === 'ah') { S.ah = e.target.value; loadAi(); return; }
+  if (id === 'acat') { S.acat = e.target.value; loadAi(); return; }
+  if (id === 'aconf') { S.aconf = e.target.value; loadAi(); return; }
   if (e.target.id === 'cat') { S.cat = e.target.value; render(); }
   if (e.target.id === 'tech') { S.techOnly = e.target.checked; render(); }
 });
