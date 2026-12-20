@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NASDAQ Technology Intelligence</title>
+<style>
+  :root { --bg:#0f1419; --panel:#171e26; --line:#273140; --text:#e6edf3; --muted:#8b98a8; --accent:#4da3ff; --good:#3fb97a; --bad:#e5604d; --warn:#e0b341; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; }
+  header { padding:14px 16px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+  h1 { font-size:17px; margin:0; font-weight:600; }
+  nav { display:flex; gap:4px; flex-wrap:wrap; padding:8px 16px; border-bottom:1px solid var(--line); overflow-x:auto; }
+  nav button { background:none; border:1px solid transparent; color:var(--muted); padding:6px 12px; border-radius:6px; cursor:pointer; white-space:nowrap; font:inherit; }
+  nav button.on { color:var(--text); border-color:var(--line); background:var(--panel); }
+  nav button:disabled { opacity:.4; cursor:not-allowed; }
+  main { padding:16px; max-width:1200px; margin:0 auto; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+  input, select, button.act { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 10px; font:inherit; }
+  input[type=search] { flex:1 1 180px; min-width:0; }
+  button.act { cursor:pointer; } button.act:hover { border-color:var(--accent); }
+  .banner { padding:9px 12px; border-radius:6px; margin-bottom:12px; border:1px solid var(--line); background:var(--panel); font-size:13px; }
+  .banner.err { border-color:var(--bad); } .banner.warn { border-color:var(--warn); }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--muted); }
+  .dot.ok { background:var(--good); } .dot.bad { background:var(--bad); }
+  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th, td { padding:8px 10px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; cursor:pointer; user-select:none; white-space:nowrap; }
+  tr:last-child td { border-bottom:none; }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; margin:1px 3px 1px 0; border-radius:10px; background:#203042; color:#9cc7f5; }
+  .tag.none { background:#2a2f36; color:var(--muted); }
+  .tick { font-weight:600; }
+  .muted { color:var(--muted); }
+  .stats { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 14px; }
+  .stat b { display:block; font-size:20px; }
+  .removed { color:var(--bad); } .added { color:var(--good); }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; max-width:420px; width:92%; }
+  dialog label { display:block; margin:10px 0 4px; color:var(--muted); font-size:12px; } dialog input { width:100%; }
+  footer { padding:16px; color:var(--muted); font-size:12px; text-align:center; }
+  @media (max-width:640px) {
+    table, thead, tbody, tr, th, td { display:block; }
+    thead { display:none; }
+    tr { padding:8px 10px; border-bottom:1px solid var(--line); }
+    td { border:none; padding:2px 0; }
+    td[data-l]::before { content:attr(data-l) ': '; color:var(--muted); font-size:12px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>NASDAQ Technology Intelligence</h1>
+  <div class="bar" style="margin:0">
+    <button class="act" id="refresh">Refresh from Worker</button>
+    <button class="act" id="settings">Settings</button>
+  </div>
+</header>
+<nav id="tabs"></nav>
+<main>
+  <div id="banner"></div>
+  <div id="view"></div>
+</main>
+<footer>Research and decision-support tool, not investment advice and not an automated trading system.</footer>
+
+<dialog id="dlg">
+  <form method="dialog">
+    <strong>Worker connection</strong>
+    <label for="wurl">Worker URL</label>
+    <input id="wurl" placeholder="https://cfd-alerts.YOURNAME.workers.dev">
+    <label for="wkey">Access key (the same one your other dashboard uses)</label>
+    <input id="wkey" type="password" autocomplete="off">
+    <p class="muted" style="font-size:12px">Stored only in this browser. Data-provider keys never come to the browser; they live on the Worker.</p>
+    <div style="display:flex; gap:8px; justify-content:flex-end"><button class="act" value="cancel">Cancel</button><button class="act" value="save" id="save">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+const TABS = [
+  ['universe','NASDAQ Technology Stocks',true], ['history','Membership History',true],
+  ['overview','Market Overview',false], ['screener','Stock Screener',false], ['news','AI News Intelligence',false],
+  ['radar','Emerging Technology Radar',false], ['sector','Sector Intelligence',false], ['calendar','Catalyst Calendar',false],
+  ['alerts','Alerts and Watchlists',false],
+];
+const S = { tab:'universe', data:null, hist:null, q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cfg = () => { try { return JSON.parse(localStorage.getItem('tiCfg') || '{}'); } catch { return {}; } };
+
+async function api(path, method = 'GET') {
+  const c = cfg();
+  if (!c.url) throw new Error('Set the Worker URL in Settings first.');
+  const res = await fetch(c.url.replace(/\/+$/, '') + path, { method, headers: { 'x-access-key': c.key || '' } });
+  if (res.status === 401) throw new Error('Access key rejected (401).');
+  if (!res.ok) throw new Error('Worker returned HTTP ' + res.status);
+  return res.json();
+}
+
+async function load() {
+  S.err = null;
+  try { [S.data, S.hist] = await Promise.all([api('/api/universe'), api('/api/universe/history')]); }
+  catch (e) { S.err = e.message; }
+  render();
+}
+
+function ago(iso) {
+  if (!iso) return 'never';
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 60 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago';
+}
+
+function banner() {
+  let h = '';
+  if (S.err) h += `<div class="banner err">Could not load data: ${esc(S.err)}</div>`;
+  const f = S.data?.freshness;
+  if (f) {
+    const stale = f.lastSuccess && (Date.now() - new Date(f.lastSuccess)) > 3 * 86400000;
+    h += `<div class="banner ${f.providerOk === false ? 'err' : stale ? 'warn' : ''}"><span class="dot ${f.providerOk ? 'ok' : 'bad'}"></span>
+      Provider <b>${esc(f.provider)}</b>: last successful update ${esc(ago(f.lastSuccess))}${f.providerOk === false ? ` &middot; latest attempt failed (${esc(f.lastError)}), showing last good data` : ''}${stale ? ' &middot; data may be stale' : ''}</div>`;
+  }
+  $('banner').innerHTML = h;
+}
+
+function tabs() {
+  $('tabs').innerHTML = TABS.map(([id, label, on]) =>
+    `<button data-t="${id}" class="${S.tab === id ? 'on' : ''}" ${on ? '' : 'disabled title="Planned for a later phase"'}>${esc(label)}</button>`).join('');
+}
+
+function universeView() {
+  const d = S.data;
+  if (!d) return '<p class="muted">No data loaded yet.</p>';
+  let rows = d.members.filter((m) =>
+    (!S.techOnly || m.isTech) && (!S.cat || m.categories.includes(S.cat)) &&
+    (!S.q || (m.ticker + ' ' + m.name).toLowerCase().includes(S.q.toLowerCase())));
+  rows.sort((a, b) => {
+    const k = S.sort, av = k === 'categories' ? a.categories.join() : a[k] ?? '', bv = k === 'categories' ? b.categories.join() : b[k] ?? '';
+    return String(av).localeCompare(String(bv)) * S.dir;
+  });
+  const techCount = d.members.filter((m) => m.isTech).length;
+  const catOpts = '<option value="">All categories</option>' + d.categories.map((c) => `<option ${S.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  return `
+  <div class="stats">
+    <div class="stat"><b>${d.members.length}</b>index members</div>
+    <div class="stat"><b>${techCount}</b>classified technology</div>
+    <div class="stat"><b>${d.members.length - techCount}</b>non-tech or unclassified</div>
+  </div>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Search ticker or company" value="${esc(S.q)}">
+    <select id="cat">${catOpts}</select>
+    <label><input type="checkbox" id="tech" ${S.techOnly ? 'checked' : ''}> Technology only</label>
+  </div>
+  <table><thead><tr>${[['ticker','Ticker'],['name','Company'],['categories','Technology categories'],['memberSince','In index since'],['listingStatus','Listing']]
+    .map(([k, l]) => `<th data-s="${k}">${l}${S.sort === k ? (S.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
+  <tbody>${rows.map((m) => `<tr>
+    <td data-l="Ticker" class="tick">${esc(m.ticker)}</td><td data-l="Company">${esc(m.name)}</td>
+    <td data-l="Categories">${m.categories.length ? m.categories.map((c) => `<span class="tag">${esc(c)}</span>`).join('') : '<span class="tag none">not classified as technology</span>'}</td>
+    <td data-l="Since" class="muted">${esc(m.memberSince)}</td><td data-l="Listing">${esc(m.listingStatus)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No matches.</td></tr>'}</tbody></table>
+  <p class="muted" style="font-size:12px">Categories are an initial seed map (multi-label). Index members not in the map are shown as not technology and queued for review; nothing is assumed to be tech.</p>`;
+}
+
+function historyView() {
+  const h = S.hist?.history;
+  if (!h) return '<p class="muted">No data loaded yet.</p>';
+  return `<table><thead><tr><th>Ticker</th><th>Company</th><th>Added</th><th>Removed</th></tr></thead><tbody>${
+    h.map((x) => `<tr><td data-l="Ticker" class="tick">${esc(x.ticker)}</td><td data-l="Company">${esc(x.name || '')}</td>
+      <td data-l="Added" class="added">${esc(x.addedOn)}</td><td data-l="Removed" class="${x.removedOn ? 'removed' : 'muted'}">${esc(x.removedOn || 'current member')}</td></tr>`).join('')}</tbody></table>
+  <p class="muted" style="font-size:12px">History starts from the first sync, so the first-run date is recorded as the initial "added" date for existing members.</p>`;
+}
+
+function render() {
+  tabs(); banner();
+  $('view').innerHTML = S.tab === 'history' ? historyView() : universeView();
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); }
+  const s = e.target.closest('[data-s]'); if (s) { const k = s.dataset.s; S.dir = S.sort === k ? -S.dir : 1; S.sort = k; render(); }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'q') { S.q = e.target.value; const p = e.target.selectionStart; render(); const el = $('q'); el.focus(); el.setSelectionRange(p, p); }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'cat') { S.cat = e.target.value; render(); }
+  if (e.target.id === 'tech') { S.techOnly = e.target.checked; render(); }
+});
+$('settings').onclick = () => { const c = cfg(); $('wurl').value = c.url || ''; $('wkey').value = c.key || ''; $('dlg').showModal(); };
+$('save').onclick = () => { localStorage.setItem('tiCfg', JSON.stringify({ url: $('wurl').value.trim(), key: $('wkey').value })); setTimeout(load, 0); };
+$('refresh').onclick = async () => {
+  try { await api('/api/universe/refresh', 'POST'); } catch (e) { S.err = e.message; }
+  await load();
+};
+render();
+if (cfg().url) load(); else { S.err = 'Open Settings and enter your Worker URL and access key.'; render(); }
+</script>
+</body>
+</html>
