@@ -37,6 +37,15 @@
   .removed { color:var(--bad); } .added { color:var(--good); }
   dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; max-width:420px; width:92%; }
   dialog label { display:block; margin:10px 0 4px; color:var(--muted); font-size:12px; } dialog input { width:100%; }
+  .news { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px; }
+  .news a { color:var(--text); text-decoration:none; font-weight:500; } .news a:hover { color:var(--accent); text-decoration:underline; }
+  .meta { font-size:12px; color:var(--muted); margin-top:4px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; }
+  .tier { font-size:11px; padding:0 6px; border-radius:4px; border:1px solid var(--line); }
+  .t1 { color:var(--good); border-color:var(--good); } .t2 { color:var(--accent); border-color:var(--accent); } .t3 { color:var(--warn); border-color:var(--warn); } .t4 { color:var(--muted); }
+  .rep { font-size:11px; color:var(--warn); }
+  .prov { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; margin-bottom:12px; }
+  .prov > div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; }
+  .prov b { font-size:13px; }
   footer { padding:16px; color:var(--muted); font-size:12px; text-align:center; }
   @media (max-width:640px) {
     table, thead, tbody, tr, th, td { display:block; }
@@ -76,12 +85,12 @@
 
 <script>
 const TABS = [
-  ['universe','NASDAQ Technology Stocks',true], ['history','Membership History',true],
+  ['universe','NASDAQ Technology Stocks',true], ['history','Membership History',true], ['news','News Feed',true],
   ['overview','Market Overview',false], ['screener','Stock Screener',false], ['news','AI News Intelligence',false],
   ['radar','Emerging Technology Radar',false], ['sector','Sector Intelligence',false], ['calendar','Catalyst Calendar',false],
   ['alerts','Alerts and Watchlists',false],
 ];
-const S = { tab:'universe', data:null, hist:null, q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
+const S = { tab:'universe', data:null, hist:null, news:null, nstat:null, nerr:null, nh:48, nt:'', ntier:4, ncat:'', q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cfg = () => { try { return JSON.parse(localStorage.getItem('tiCfg') || '{}'); } catch { return {}; } };
@@ -100,11 +109,23 @@ async function load() {
   try { [S.data, S.hist] = await Promise.all([api('/api/universe'), api('/api/universe/history')]); }
   catch (e) { S.err = e.message; }
   render();
+  await loadNews();
+}
+
+async function loadNews() {
+  S.nerr = null;
+  const q = new URLSearchParams({ hours: S.nh, maxTier: S.ntier, limit: 100 });
+  if (S.nt) q.set('ticker', S.nt.trim().toUpperCase());
+  if (S.ncat) q.set('category', S.ncat);
+  try { [S.news, S.nstat] = await Promise.all([api('/api/intel/news?' + q), api('/api/intel/news/status')]); }
+  catch (e) { S.nerr = e.message; }
+  if (S.tab === 'news') render();
 }
 
 function ago(iso) {
   if (!iso) return 'never';
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return 'just now';
   return m < 60 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago';
 }
 
@@ -166,19 +187,59 @@ function historyView() {
   <p class="muted" style="font-size:12px">History starts from the first sync, so the first-run date is recorded as the initial "added" date for existing members.</p>`;
 }
 
+const safeHref = (u) => /^https?:\/\//i.test(u) ? u : '#';
+const TIERS = { 1:'Primary / company-issued', 2:'Major outlet', 3:'Aggregator / commentary', 4:'Unrated' };
+
+function newsView() {
+  const st = S.nstat, n = S.news;
+  const prov = st ? `<div class="prov">${st.providers.map((p) => {
+    const cls = p.ok === true ? 'ok' : p.ok === false ? 'bad' : '';
+    const state = p.ok === true ? 'OK' : p.ok === false ? 'Failing' : 'Off / not run';
+    return `<div><span class="dot ${cls}"></span><b>${esc(p.provider)}</b> &middot; ${state}<br>
+      <span class="muted">Last success: ${esc(ago(p.lastOk))}${p.itemsNew ? ' &middot; ' + p.itemsNew + ' new last run' : ''}</span>
+      ${p.error ? `<br><span style="color:${p.ok === false ? 'var(--bad)' : 'var(--muted)'}">${esc(p.error)}</span>` : ''}
+      ${p.nextTryAt && p.ok === false ? `<br><span class="muted">Retry after ${esc(new Date(p.nextTryAt).toLocaleTimeString())}</span>` : ''}
+      <br><span class="muted">${esc(p.attribution || '')}</span></div>`; }).join('')}</div>
+    <p class="muted" style="font-size:12px;margin-top:-4px">${st.totals.articles} stored articles${st.totals.newest ? ', newest ' + esc(ago(st.totals.newest)) : ''}.</p>` : '';
+  const cats = S.data ? S.data.categories : [];
+  const filters = `<div class="bar">
+    <input type="search" id="nt" placeholder="Ticker (e.g. NVDA)" value="${esc(S.nt)}" style="max-width:160px">
+    <select id="nh">${[[6,'6 hours'],[24,'24 hours'],[48,'2 days'],[168,'7 days'],[720,'30 days']].map(([v,l]) => `<option value="${v}" ${S.nh == v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select id="ncat"><option value="">All sectors</option>${cats.map((c) => `<option ${S.ncat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <select id="ntier">${[[4,'All sources'],[3,'Tier 3 and better'],[2,'Major outlets and primary'],[1,'Primary / company-issued only']].map(([v,l]) => `<option value="${v}" ${S.ntier == v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <button class="act" id="collect">Collect now</button></div>`;
+  const list = n ? (n.articles.length ? n.articles.map((a) => `<div class="news">
+      <a href="${esc(safeHref(a.url))}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>
+      <div class="meta"><span>${esc(a.source)}</span><span class="tier t${a.bestTier}" title="${esc(TIERS[a.bestTier])}">Tier ${a.bestTier}: ${esc(TIERS[a.bestTier])}</span>
+        <span>${esc(ago(a.publishedAt))}${a.timeFlag !== 'ok' ? ' (time estimated)' : ''}</span>
+        ${a.tickers.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        ${a.isRepeat ? `<span class="rep" title="Several articles about the same announcement. They are not independent catalysts.">${a.reports} reports, one announcement</span>` : ''}
+        <span>${esc(a.attribution || '')}</span></div>
+      ${a.summary ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(a.summary)}</div>` : ''}</div>`).join('')
+    : '<p class="muted">No stored news matches these filters yet. Providers collect every 15 minutes, or press Collect now.</p>') : '<p class="muted">Loading news...</p>';
+  return (S.nerr ? `<div class="banner err">Could not load news: ${esc(S.nerr)}</div>` : '') + prov + filters + list +
+    '<p class="muted" style="font-size:12px">Each row is one announcement; repeated coverage is grouped, not counted as separate catalysts. Sentiment and AI analysis arrive in Phase 3. Always open the original source before acting.</p>';
+}
+
 function render() {
   tabs(); banner();
-  $('view').innerHTML = S.tab === 'history' ? historyView() : universeView();
+  $('view').innerHTML = S.tab === 'history' ? historyView() : S.tab === 'news' ? newsView() : universeView();
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); }
+  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); if (S.tab === 'news') loadNews(); }
+  if (e.target.id === 'collect') { e.target.disabled = true; e.target.textContent = 'Collecting...'; try { await api('/api/intel/news/collect', 'POST'); } catch (err) { S.nerr = err.message; } await loadNews(); }
   const s = e.target.closest('[data-s]'); if (s) { const k = s.dataset.s; S.dir = S.sort === k ? -S.dir : 1; S.sort = k; render(); }
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { S.q = e.target.value; const p = e.target.selectionStart; render(); const el = $('q'); el.focus(); el.setSelectionRange(p, p); }
 });
 document.addEventListener('change', (e) => {
+  const id = e.target.id;
+  if (id === 'nt') { S.nt = e.target.value; loadNews(); return; }
+  if (id === 'nh') { S.nh = e.target.value; loadNews(); return; }
+  if (id === 'ncat') { S.ncat = e.target.value; loadNews(); return; }
+  if (id === 'ntier') { S.ntier = e.target.value; loadNews(); return; }
   if (e.target.id === 'cat') { S.cat = e.target.value; render(); }
   if (e.target.id === 'tech') { S.techOnly = e.target.checked; render(); }
 });
