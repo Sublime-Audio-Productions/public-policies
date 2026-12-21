@@ -55,6 +55,16 @@
   details.more ul { margin:0; padding-left:18px; } details.more p { margin:2px 0; }
   .split { border-left:3px solid var(--line); padding-left:10px; margin-top:6px; }
   .split.ai { border-left-color:var(--warn); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; margin:8px 0 12px; }
+  .kv { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; } .kv span { display:block; font-size:12px; color:var(--muted); } .kv b { font-size:16px; }
+  .na { color:var(--muted); font-weight:400; }
+  .lead { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; margin-bottom:12px; }
+  .lead > div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; } .lead h4 { margin:0 0 6px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .lead a, tr[data-prof] .tick, .link { cursor:pointer; color:var(--accent); } .lead p { margin:2px 0; display:flex; justify-content:space-between; gap:8px; }
+  tr[data-prof] { cursor:pointer; } tr[data-prof]:hover td { background:#1c2631; }
+  .risk { border-left:3px solid var(--line); padding:3px 10px; margin:4px 0; } .risk.high { border-color:var(--bad); } .risk.medium { border-color:var(--warn); } .risk.info { border-color:var(--muted); }
+  .bar2 { height:6px; border-radius:3px; background:#2a3340; overflow:hidden; width:70px; display:inline-block; vertical-align:middle; } .bar2 i { display:block; height:100%; background:var(--accent); }
+  .spark { vertical-align:middle; }
   footer { padding:16px; color:var(--muted); font-size:12px; text-align:center; }
   @media (max-width:640px) {
     table, thead, tbody, tr, th, td { display:block; }
@@ -95,11 +105,11 @@
 <script>
 const TABS = [
   ['universe','NASDAQ Technology Stocks',true], ['history','Membership History',true], ['news','News Feed',true],
-  ['overview','Market Overview',false], ['screener','Stock Screener',false], ['ai','AI News Intelligence',true],
-  ['radar','Emerging Technology Radar',false], ['sector','Sector Intelligence',false], ['calendar','Catalyst Calendar',false],
+  ['overview','Market Overview',true], ['screener','Stock Screener',true], ['ai','AI News Intelligence',true],
+  ['radar','Emerging Technology Radar',false], ['sector','Sector Intelligence',true], ['calendar','Catalyst Calendar',false],
   ['alerts','Alerts and Watchlists',false],
 ];
-const S = { ai:null, aistat:null, aerr:null, ah:48, at:'', aconf:0, acat:'', amap:{}, tab:'universe', data:null, hist:null, news:null, nstat:null, nerr:null, nh:48, nt:'', ntier:4, ncat:'', q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
+const S = { dash:null, derr:null, sq:'', scat:'', sdata:false, ssort:'marketCap', sdir:-1, prof:null, perr:null, pback:'screener', ai:null, aistat:null, aerr:null, ah:48, at:'', aconf:0, acat:'', amap:{}, tab:'universe', data:null, hist:null, news:null, nstat:null, nerr:null, nh:48, nt:'', ntier:4, ncat:'', q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cfg = () => { try { return JSON.parse(localStorage.getItem('tiCfg') || '{}'); } catch { return {}; } };
@@ -119,6 +129,7 @@ async function load() {
   catch (e) { S.err = e.message; }
   render();
   await loadNews();
+  loadDash();
 }
 
 async function loadNews() {
@@ -140,6 +151,17 @@ async function loadAi() {
   try { [S.ai, S.aistat] = await Promise.all([api('/api/intel/analysis?' + q), api('/api/intel/analysis/status')]); }
   catch (e) { S.aerr = e.message; }
   if (S.tab === 'ai') render();
+}
+
+async function loadDash() {
+  S.derr = null;
+  try { S.dash = await api('/api/intel/dashboard'); } catch (e) { S.derr = e.message; }
+  if (['overview','screener','sector'].includes(S.tab)) render();
+}
+async function openProfile(t) {
+  S.pback = S.tab === 'profile' ? S.pback : S.tab; S.tab = 'profile'; S.prof = null; S.perr = null; render();
+  try { S.prof = await api('/api/intel/profile?ticker=' + encodeURIComponent(t)); } catch (e) { S.perr = e.message; }
+  if (S.tab === 'profile') render();
 }
 
 function ago(iso) {
@@ -287,22 +309,134 @@ function aiView() {
   return banner + (S.aerr ? `<div class="banner err">Could not load analysis: ${esc(S.aerr)}</div>` : '') + stat + filters + cards;
 }
 
+
+// ---------- Phase 4: dashboard, screener, sectors, profile ----------
+const fin = (n) => Number.isFinite(n) ? n : null;
+const NA = '<span class="na" title="Not available from the data sources. Never shown as zero.">n/a</span>';
+const money = (n) => { n = fin(n); if (n === null) return NA; const a = Math.abs(n), sg = n < 0 ? '-' : ''; return sg + '$' + (a >= 1e12 ? (a / 1e12).toFixed(2) + 'T' : a >= 1e9 ? (a / 1e9).toFixed(1) + 'B' : a >= 1e6 ? (a / 1e6).toFixed(0) + 'M' : a.toFixed(0)); };
+const pc = (n, d = 1) => fin(n) === null ? NA : `<span class="${n > 0 ? 'added' : n < 0 ? 'removed' : ''}">${n > 0 ? '+' : ''}${n.toFixed(d)}%</span>`;
+const plain = (n, d = 1, suf = '') => fin(n) === null ? NA : n.toFixed(d) + suf;
+const px = (n) => fin(n) === null ? NA : '$' + n.toFixed(2);
+function spark(a, w = 90, h = 24) {
+  if (!Array.isArray(a)) return '';
+  const v = a.filter((x) => Number.isFinite(x)); if (v.length < 2) return '';
+  const lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1;
+  const pts = v.map((y, i) => (i * (w - 2) / (v.length - 1) + 1).toFixed(1) + ',' + (h - 2 - (y - lo) / r * (h - 4)).toFixed(1)).join(' ');
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline fill="none" stroke="${v[v.length - 1] >= v[0] ? 'var(--good)' : 'var(--bad)'}" stroke-width="1.5" points="${pts}"/></svg>`;
+}
+const sentChip = (s) => !s || s.score == null ? '<span class="na" title="No analysed news in the last 7 days">no news</span>'
+  : `<span class="sent ${s.lowConfidence ? 's0' : sentCls(s.score)}" title="Confidence-weighted over ${s.announcements} announcements, average confidence ${s.avgConfidence}${s.lowConfidence ? '. Low confidence: mostly aggregator sources' : ''}">${sgn(s.score)}${s.lowConfidence ? '?' : ''}</span>`;
+const dBar = (n) => `<span class="bar2" title="Data completeness ${n}%"><i style="width:${Math.max(0, Math.min(100, n))}%"></i></span> <span class="muted">${n}%</span>`;
+
+function freshLine(f) {
+  if (!f) return '';
+  const p = f.prices, q = f.fundamentals;
+  return `<div class="banner ${p.companies === 0 ? 'warn' : ''}"><span class="dot ${p.companies ? 'ok' : 'bad'}"></span>Prices for ${p.companies} of ${p.of} companies (newest ${esc(ago(p.newest))}, oldest ${esc(ago(p.oldest))}) &middot;
+    fundamentals for ${q.companies} of ${q.of} (${q.ok} with SEC data${q.noXbrl ? ', ' + q.noXbrl + ' without' : ''}${q.failed ? ', ' + q.failed + ' failed' : ''}; newest ${esc(ago(q.newest))}).
+    <span class="muted">Background refresh fills this in a few companies every 15 minutes. Prices: Yahoo Finance, delayed and unofficial. Fundamentals: SEC EDGAR filings.</span></div>`;
+}
+const leadBox = (title, list, key) => `<div><h4>${esc(title)}</h4>${list.length ? list.map((x) => `<p><a data-prof="${esc(x.ticker)}">${esc(x.ticker)}</a><span>${pc(x.value)}</span></p>`).join('') : '<p class="muted">No price data yet</p>'}</div>`;
+
+function overviewView() {
+  const d = S.dash; if (S.derr) return `<div class="banner err">Could not load the dashboard: ${esc(S.derr)}</div>`;
+  if (!d) return '<p class="muted">Loading...</p>';
+  const c = d.coverage;
+  return freshLine(d.freshness) + `<div class="stats">
+    <div class="stat"><b>${c.companies}</b>technology companies</div><div class="stat"><b>${c.withPrice}</b>with prices</div>
+    <div class="stat"><b>${c.withFundamentals}</b>with SEC fundamentals</div><div class="stat"><b>${c.noXbrl}</b>no SEC XBRL data</div><div class="stat"><b>${c.withSentiment}</b>with recent news sentiment</div></div>
+    <div class="bar"><button class="act" id="prefresh">Refresh a batch now</button><span class="muted" style="font-size:12px">Fetches up to 12 companies. Free-plan limits mean the full set fills in over a few hours.</span></div>
+    <div class="lead">${leadBox('Biggest gainers today', d.leaders.gainers1d)}${leadBox('Biggest decliners today', d.leaders.losers1d)}${leadBox('Strongest 3 months', d.leaders.gainers3m)}</div>
+    <p class="muted" style="font-size:12px">Market cap is approximate (latest price x share count from the newest filing). Click a ticker for its profile. This is research context, not a trading signal.</p>`;
+}
+
+function screenerView() {
+  const d = S.dash; if (S.derr) return `<div class="banner err">Could not load the dashboard: ${esc(S.derr)}</div>`;
+  if (!d) return '<p class="muted">Loading...</p>';
+  const cats = S.data ? S.data.categories : d.sectors.map((x) => x.category);
+  let rows = d.rows.filter((r) => (!S.scat || r.categories.includes(S.scat)) && (!S.sdata || r.price != null) && (!S.sq || (r.ticker + ' ' + r.name).toLowerCase().includes(S.sq.toLowerCase())));
+  const k = S.ssort, val = (r) => k === 'sentiment' ? (r.sentiment ? r.sentiment.score : null) : r[k];
+  rows.sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return typeof x === 'string' ? x.localeCompare(y) * S.sdir : (x - y) * S.sdir; });   // missing values always last
+  const cols = [['ticker','Company'],['price','Price'],['chg1d','1d'],['perf1m','1M'],['perf3m','3M'],['perf1y','1Y'],['marketCap','Mkt cap'],['revGrowthQ','Rev growth (qtr)'],['grossMargin','Gross margin'],['ps','P/S'],['sentiment','News sentiment (7d)'],['completeness','Data']];
+  return freshLine(d.freshness) + `<div class="bar"><input type="search" id="sq" placeholder="Search ticker or company" value="${esc(S.sq)}">
+    <select id="scat"><option value="">All categories</option>${cats.map((c) => `<option ${S.scat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <select id="ssel" aria-label="Sort by">${[['marketCap',-1,'Market cap, largest first'],['perf1m',-1,'1 month, best first'],['perf1m',1,'1 month, worst first'],['perf3m',-1,'3 months, best first'],['chg1d',-1,'Today, best first'],['revGrowthQ',-1,'Revenue growth, highest first'],['grossMargin',-1,'Gross margin, highest first'],['ps',1,'Price to sales, lowest first'],['sentiment',-1,'News sentiment, highest first'],['completeness',-1,'Data completeness, most first'],['ticker',1,'Ticker A to Z']].map(([k, d, l]) => `<option value="${k}|${d}" ${S.ssort === k && S.sdir === d ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label><input type="checkbox" id="sdata" ${S.sdata ? 'checked' : ''}> Only companies with prices</label></div>
+    <div style="overflow-x:auto"><table><thead><tr>${cols.map(([key, l]) => `<th data-ss="${key}">${l}${S.ssort === key ? (S.sdir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th>1Y trend</th></tr></thead><tbody>${rows.map((r) => `<tr data-prof="${esc(r.ticker)}">
+      <td data-l="Company"><span class="tick">${esc(r.ticker)}</span> <span class="muted">${esc(r.name)}</span>${r.flags ? ` <span class="chip" style="color:var(--bad);border-color:var(--bad)" title="High-severity risk flags in the profile">${r.flags} risk</span>` : ''}</td>
+      <td data-l="Price">${px(r.price)}</td><td data-l="1d">${pc(r.chg1d, 2)}</td><td data-l="1M">${pc(r.perf1m)}</td><td data-l="3M">${pc(r.perf3m)}</td><td data-l="1Y">${pc(r.perf1y)}</td>
+      <td data-l="Mkt cap">${money(r.marketCap)}</td><td data-l="Rev growth">${pc(r.revGrowthQ ?? r.revGrowthFy)}${r.revGrowthQ == null && r.revGrowthFy != null ? '<span class="muted" title="Fiscal-year growth; quarterly figure not available"> FY</span>' : ''}</td>
+      <td data-l="Gross margin">${plain(r.grossMargin, 1, '%')}</td><td data-l="P/S">${plain(r.ps, 1)}</td><td data-l="Sentiment">${sentChip(r.sentiment)}</td>
+      <td data-l="Data">${dBar(r.completeness)}</td><td>${spark(r.spark)}</td></tr>`).join('') || '<tr><td colspan="13" class="muted">No matches.</td></tr>'}</tbody></table></div>
+    <p class="muted" style="font-size:12px">"n/a" means the figure could not be found, not that it is zero. Companies are never ranked or scored on data they do not have, and a low Data % means treat the row with caution. "?" after a sentiment score means low confidence (mostly aggregator sources).</p>`;
+}
+
+function sectorView() {
+  const d = S.dash; if (S.derr) return `<div class="banner err">Could not load the dashboard: ${esc(S.derr)}</div>`;
+  if (!d) return '<p class="muted">Loading...</p>';
+  return freshLine(d.freshness) + `<table><thead><tr><th>Category</th><th>Companies</th><th>With prices</th><th>Median 1M</th><th>Median 3M</th><th>Median revenue growth (qtr)</th><th>Avg news sentiment</th></tr></thead><tbody>${d.sectors.map((s) => `<tr>
+    <td data-l="Category"><a class="link" data-sec="${esc(s.category)}">${esc(s.category)}</a></td><td data-l="Companies">${s.companies}</td><td data-l="With prices">${s.withPrices}</td>
+    <td data-l="Median 1M">${pc(s.medianPerf1m)}</td><td data-l="Median 3M">${pc(s.medianPerf3m)}</td><td data-l="Median revenue growth">${pc(s.medianRevGrowthQ)}</td>
+    <td data-l="Sentiment">${s.avgSentiment == null ? '<span class="na">no news</span>' : `<span class="sent ${sentCls(s.avgSentiment)}">${sgn(s.avgSentiment)}</span> <span class="muted">${s.sentimentCovered} of ${s.companies} covered</span>`}</td></tr>`).join('')}</tbody></table>
+    <p class="muted" style="font-size:12px">Medians use only companies that have the data, so a category with few priced companies is a thin sample. A company can sit in several categories. Sentiment is averaged over companies with analysed news in the last 7 days.</p>`;
+}
+
+function profileView() {
+  const back = `<p><button class="act" data-t="${esc(S.pback)}">&larr; Back</button></p>`;
+  if (S.perr) return back + `<div class="banner err">Could not load the profile: ${esc(S.perr)}</div>`;
+  const p = S.prof; if (!p) return back + '<p class="muted">Loading...</p>';
+  const pr = p.price, f = p.fundamentals, v = p.valuation, kv = (l, x, note) => `<div class="kv"><span>${l}</span><b>${x}</b>${note ? `<span>${note}</span>` : ''}</div>`;
+  const nb = (x) => `<span class="muted" style="font-size:11px">${x}</span>`;
+  return back + `<div class="bar" style="justify-content:space-between"><div><h2 style="margin:0;font-size:20px">${esc(p.ticker)} <span class="muted" style="font-size:15px;font-weight:400">${esc(p.name)}</span></h2>
+      <div>${p.categories.map((c) => `<span class="tag">${esc(c)}</span>`).join('')}</div></div>
+      <div><span class="chip" title="${p.completeness.have} of ${p.completeness.of} key data points available">Data completeness ${p.completeness.score}%</span></div></div>
+    ${p.completeness.score < 50 ? '<div class="banner warn">Less than half of the key data is available for this company. Treat everything below as partial.</div>' : ''}
+    <h3>Price and performance</h3>
+    ${pr ? `<div class="grid">${kv('Last price', px(pr.last) + ' ' + nb(esc(pr.currency || '')), 'Updated ' + esc(ago(pr.fetchedAt)))}${kv('Today', pc(pr.chg1d, 2))}${kv('1 month', pc(pr.perf1m))}${kv('3 months', pc(pr.perf3m))}${kv('6 months', pc(pr.perf6m))}${kv('Year to date', pc(pr.perfYtd))}${kv('1 year', pc(pr.perf1y))}
+      ${kv('52-week range', px(pr.low52w) + ' to ' + px(pr.high52w), pr.fromHigh == null ? '' : plain(pr.fromHigh, 1, '%') + ' from the high')}${kv('Average volume (3 months)', fin(pr.avgVolume3m) === null ? NA : Math.round(pr.avgVolume3m).toLocaleString())}</div>
+      <div>${spark(p.series, 360, 60)} <span class="muted" style="font-size:12px">about one year of daily closes</span></div>` : '<p class="muted">Price data has not been fetched yet. The background refresh will reach this company soon, or press Refresh below.</p>'}
+    <h3>Financials ${f ? `<span class="muted" style="font-size:12px;font-weight:400">${f.basis === 'ttm' ? 'trailing 12 months' : 'latest fiscal year'} to ${esc(f.periodEnd)}, filed ${esc(f.filed || '')}</span>` : ''}</h3>
+    ${f ? `<div class="grid">${kv('Revenue', money(f.revenue))}${kv('Revenue growth (quarter vs year ago)', pc(f.revGrowthQ))}${kv('Revenue growth (latest fiscal year)', pc(f.revGrowthFy))}
+      ${kv('Gross margin', plain(f.grossMargin, 1, '%'))}${kv('Operating margin', plain(f.opMargin, 1, '%'))}${kv('Net margin', plain(f.netMargin, 1, '%'))}${kv('Net income', money(f.netIncome))}
+      ${kv('Operating cash flow', money(f.opCashFlow))}${kv('Free cash flow', money(f.freeCashFlow), 'Operating cash flow minus capital spending')}${kv('R&D spending', money(f.rdExpense), f.rdIntensity == null ? '' : plain(f.rdIntensity, 1, '% of revenue'))}
+      ${kv('Cash and equivalents', money(f.cash), 'Excludes marketable securities')}${kv('Debt', money(f.debt), 'Reported borrowings, excludes leases')}${kv('Net debt', money(f.netDebt), f.netDebt == null ? '' : f.netDebt < 0 ? 'Net cash position' : '')}</div>`
+      : `<p class="muted">${p.fundamentalsStatus === 'no_xbrl' ? esc(p.fundamentalsNote || 'No SEC financial statements available.') : p.fundamentalsStatus === 'pending' ? 'Fundamentals have not been fetched yet.' : esc(p.fundamentalsNote || 'Fundamentals unavailable.')}</p>`}
+    <h3>Valuation</h3><div class="grid">${kv('Market cap', money(v.marketCap), v.marketCapNote ? esc(v.marketCapNote) : 'Needs both a price and a share count')}${kv('Price to sales', plain(v.ps, 1))}${kv('Price to earnings', plain(v.pe, 1), v.pe == null ? 'Not shown for loss-making or unknown earnings' : '')}</div>
+    <h3>Risk observations</h3>${p.risks.length ? p.risks.map((r) => `<div class="risk ${esc(r.level)}">${esc(r.text)}</div>`).join('') : '<p class="muted">No rule-based risk flags triggered with the data available. That is not a clean bill of health.</p>'}
+    <h3>News and sentiment</h3>
+    <p>${sentChip(p.sentiment)} ${p.sentiment ? `<span class="muted">${p.sentiment.announcements} announcements in 7 days &middot; ${p.sentiment.primaryOrMajorSources} from primary or major sources</span>` : '<span class="muted">No analysed announcements in the last 7 days. Missing news is not neutral news.</span>'}</p>
+    ${p.news.length ? p.news.map((n) => `<div class="news"><a href="${esc(safeHref(n.url))}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a><div class="meta"><span>${esc(n.source)}</span><span class="tier t${n.tier}">Tier ${n.tier}</span><span>${esc(ago(n.publishedAt))}</span>
+      ${n.sentiment ? `<span class="sent ${sentCls(n.sentiment.score)}" title="Confidence ${n.sentiment.confidence}">AI ${sgn(n.sentiment.score)}</span><span class="chip">${esc(STAT[n.sentiment.status] || n.sentiment.status)}</span>` : '<span class="chip">not analysed yet</span>'}
+      ${n.reports > 1 ? `<span class="rep">${n.reports} reports, one announcement</span>` : ''}</div></div>`).join('') : '<p class="muted">No stored news for this company in the last 14 days.</p>'}
+    <h3>Not available yet</h3><ul class="muted">${p.notAvailable.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    <div class="bar"><button class="act" id="pone" data-tk="${esc(p.ticker)}">Refresh this company</button></div>
+    <p class="muted" style="font-size:12px">Prices: Yahoo Finance (delayed, unofficial). Financials: SEC EDGAR XBRL filings as reported, not adjusted. Sentiment is AI-generated from headlines and is not verified. Research context only, not investment advice.</p>`;
+}
+
 function render() {
   tabs(); banner();
-  $('view').innerHTML = S.tab === 'history' ? historyView() : S.tab === 'news' ? newsView() : S.tab === 'ai' ? aiView() : universeView();
+  $('view').innerHTML = S.tab === 'history' ? historyView() : S.tab === 'news' ? newsView() : S.tab === 'ai' ? aiView() : S.tab === 'overview' ? overviewView() : S.tab === 'screener' ? screenerView() : S.tab === 'sector' ? sectorView() : S.tab === 'profile' ? profileView() : universeView();
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); if (S.tab === 'news') loadNews(); if (S.tab === 'ai') loadAi(); }
+  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); if (S.tab === 'news') loadNews(); if (S.tab === 'ai') loadAi(); if (['overview','screener','sector'].includes(S.tab)) loadDash(); }
+  const pr = e.target.closest('[data-prof]'); if (pr) { openProfile(pr.dataset.prof); return; }
+  const sec = e.target.closest('[data-sec]'); if (sec) { S.scat = sec.dataset.sec; S.tab = 'screener'; render(); return; }
+  const ss = e.target.closest('[data-ss]'); if (ss) { const k = ss.dataset.ss; S.sdir = S.ssort === k ? -S.sdir : (k === 'ticker' ? 1 : -1); S.ssort = k; render(); return; }
+  if (e.target.id === 'prefresh') { e.target.disabled = true; e.target.textContent = 'Refreshing...'; try { await api('/api/intel/profile/refresh', 'POST'); } catch (err) { S.derr = err.message; } await loadDash(); }
+  if (e.target.id === 'pone') { const tk = e.target.dataset.tk; e.target.disabled = true; e.target.textContent = 'Refreshing...'; try { await api('/api/intel/profile/refresh?ticker=' + encodeURIComponent(tk), 'POST'); } catch (err) { S.perr = err.message; } await openProfile(tk); }
   if (e.target.id === 'analyse') { e.target.disabled = true; e.target.textContent = 'Analysing...'; try { await api('/api/intel/analysis/run?limit=3', 'POST'); } catch (err) { S.aerr = err.message; } await loadAi(); }
   if (e.target.id === 'collect') { e.target.disabled = true; e.target.textContent = 'Collecting...'; try { await api('/api/intel/news/collect', 'POST'); } catch (err) { S.nerr = err.message; } await loadNews(); }
   const s = e.target.closest('[data-s]'); if (s) { const k = s.dataset.s; S.dir = S.sort === k ? -S.dir : 1; S.sort = k; render(); }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'sq') { S.sq = e.target.value; const p = e.target.selectionStart; render(); const el = $('sq'); el.focus(); el.setSelectionRange(p, p); return; }
   if (e.target.id === 'q') { S.q = e.target.value; const p = e.target.selectionStart; render(); const el = $('q'); el.focus(); el.setSelectionRange(p, p); }
 });
 document.addEventListener('change', (e) => {
   const id = e.target.id;
+  if (id === 'ssel') { const [k, d] = e.target.value.split('|'); S.ssort = k; S.sdir = Number(d); render(); return; }
+  if (id === 'scat') { S.scat = e.target.value; render(); return; }
+  if (id === 'sdata') { S.sdata = e.target.checked; render(); return; }
   if (id === 'nt') { S.nt = e.target.value; loadNews(); return; }
   if (id === 'nh') { S.nh = e.target.value; loadNews(); return; }
   if (id === 'ncat') { S.ncat = e.target.value; loadNews(); return; }
