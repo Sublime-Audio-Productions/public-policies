@@ -207,6 +207,7 @@ function historyView() {
   <p class="muted" style="font-size:12px">History starts from the first sync, so the first-run date is recorded as the initial "added" date for existing members.</p>`;
 }
 
+const noSig = (a) => a.confidence < 30 && Math.abs(a.sentimentScore) < 20;   // low confidence and near zero means no clear signal, not a measured neutral
 const sgn = (n) => (n > 0 ? '+' : '') + n;
 const sentCls = (n) => n >= 20 ? 'sp' : n <= -20 ? 'sn' : 's0';
 const CLS = { very_positive:'Very positive', positive:'Positive', neutral:'Neutral', negative:'Negative', very_negative:'Very negative' };
@@ -237,7 +238,7 @@ function newsView() {
       <div class="meta"><span>${esc(a.source)}</span><span class="tier t${a.bestTier}" title="${esc(TIERS[a.bestTier])}">Tier ${a.bestTier}: ${esc(TIERS[a.bestTier])}</span>
         <span>${esc(ago(a.publishedAt))}${a.timeFlag !== 'ok' ? ' (time estimated)' : ''}</span>
         ${a.tickers.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
-        ${S.amap[a.clusterKey] ? `<span class="sent ${sentCls(S.amap[a.clusterKey].sentimentScore)}" title="AI sentiment: ${esc(CLS[S.amap[a.clusterKey].sentimentClass])}, confidence ${S.amap[a.clusterKey].confidence}">AI ${sgn(S.amap[a.clusterKey].sentimentScore)}</span>` : ''}
+        ${S.amap[a.clusterKey] ? `<span class="sent ${noSig(S.amap[a.clusterKey]) ? 's0' : sentCls(S.amap[a.clusterKey].sentimentScore)}" title="AI sentiment: ${noSig(S.amap[a.clusterKey]) ? 'no clear signal' : esc(CLS[S.amap[a.clusterKey].sentimentClass])}, confidence ${S.amap[a.clusterKey].confidence}">AI ${noSig(S.amap[a.clusterKey]) ? 'n/a' : sgn(S.amap[a.clusterKey].sentimentScore)}</span>` : ''}
         ${a.isRepeat ? `<span class="rep" title="Several articles about the same announcement. They are not independent catalysts.">${a.reports} reports, one announcement</span>` : ''}
         <span>${esc(a.attribution || '')}</span></div>
       ${a.summary ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(a.summary)}</div>` : ''}</div>`).join('')
@@ -250,7 +251,7 @@ function aiView() {
   const st = S.aistat, d = S.ai;
   const banner = '<div class="banner warn">AI-generated interpretation of headlines and short snippets (not full articles). It can be wrong, is not verified and is not investment advice. Open the original sources before acting.</div>';
   const stat = st ? `<div class="banner ${st.enabled ? '' : 'err'}">
-      ${st.enabled ? `<span class="dot ok"></span>Model <b>${esc(st.model)}</b> &middot; analysed ${st.counts.ok || 0} &middot; waiting ${st.pendingLast48h} &middot; failed ${(st.counts.failed || 0) + (st.counts.gave_up || 0)}
+      ${st.enabled ? `<span class="dot ok"></span>Model <b>${esc(st.model)}</b> &middot; analysed ${st.counts.ok || 0} &middot; waiting ${st.pendingLast48h} &middot; failed ${(st.counts.failed || 0) + (st.counts.gave_up || 0)} &middot; skipped ${st.counts.skipped || 0} (listicles and predictions)
       <br><span class="muted">Today (UTC): ${st.today.neurons} of ${st.today.capNeurons} neurons used by this Worker (free allowance ${st.today.freeAllowance}); ${st.today.calls} calls, ${st.today.failures} failed.</span>`
       : `<span class="dot bad"></span>AI is not enabled on the Worker. Add <code>[ai] binding = "AI"</code> to wrangler.toml and deploy.`}
       ${st.last && st.last.status !== 'ok' && st.last.error ? `<br><span style="color:var(--bad)">Latest problem: ${esc(st.last.error)}</span>` : ''}</div>` : '';
@@ -265,13 +266,13 @@ function aiView() {
   const cards = d ? (d.analyses.length ? d.analyses.map((a) => {
     const i = a.interpretation || {}, top = a.sources[0];
     return `<div class="news">
-      <div class="meta" style="margin:0 0 6px"><span class="sent ${sentCls(a.sentimentScore)}">${sgn(a.sentimentScore)}</span><b>${esc(CLS[a.sentimentClass])}</b>
+      <div class="meta" style="margin:0 0 6px">${noSig(a) ? '<span class="sent s0" title="Low confidence and no clear effect">n/a</span><b class="muted">No clear signal</b>' : `<span class="sent ${sentCls(a.sentimentScore)}">${sgn(a.sentimentScore)}</span><b>${esc(CLS[a.sentimentClass])}</b>`}
         <span class="chip">Impact: ${esc(a.impactLabel)} (${a.impactScore})</span><span class="chip">Confidence ${a.confidence}</span>
         <span class="chip st-${esc(a.infoStatus)}" title="Confirmed needs a primary or major-outlet source">${esc(STAT[a.infoStatus] || a.infoStatus)}</span>
         <span class="chip" title="${esc(a.tierLabel || '')}">Best source: tier ${a.bestTier}</span>
         ${a.reports > 1 ? `<span class="rep">${a.reports} reports, one announcement</span>` : ''}</div>
       <a href="${esc(safeHref(top ? top.url : '#'))}" target="_blank" rel="noopener noreferrer">${esc(top ? top.title : '(no article)')}</a>
-      <div class="meta">${(i.affected || []).map((x) => `<span class="tag">${esc(x.ticker)} <b class="${sentCls(x.sentiment_score)}">${sgn(x.sentiment_score)}</b></span>`).join('')}
+      <div class="meta">${(i.affected || []).map((x) => `<span class="tag">${esc(x.ticker)}${noSig(a) ? '' : ` <b class="${sentCls(x.sentiment_score)}">${sgn(x.sentiment_score)}</b>`}</span>`).join('')}
         ${(i.technology_sectors || []).map((c) => `<span class="tag none">${esc(c)}</span>`).join('')}<span>${esc(ago(a.latestPublished))}</span></div>
       <details class="more"><summary>Details, evidence and sources</summary>
         <div class="split"><h4>Reported in the sources</h4>${li(a.reportedFacts)}</div>
