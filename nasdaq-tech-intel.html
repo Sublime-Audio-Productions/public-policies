@@ -49,6 +49,7 @@
   .sent { display:inline-block; min-width:54px; text-align:center; font-weight:700; padding:2px 8px; border-radius:6px; border:1px solid var(--line); }
   .sp { color:var(--good); border-color:var(--good); } .sn { color:var(--bad); border-color:var(--bad); } .s0 { color:var(--muted); }
   .chip { font-size:11px; padding:1px 7px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
+  .st-denied { color:var(--bad,#e5534b); border-color:var(--bad,#e5534b); } .chip.on { color:var(--text); border-color:var(--text); }
   .st-confirmed { color:var(--good); border-color:var(--good); } .st-opinion, .st-speculation { color:var(--warn); border-color:var(--warn); }
   details.more { margin-top:8px; font-size:13px; } details.more summary { cursor:pointer; color:var(--accent); }
   details.more h4 { margin:10px 0 4px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
@@ -106,10 +107,10 @@
 const TABS = [
   ['universe','NASDAQ Technology Stocks',true], ['history','Membership History',true], ['news','News Feed',true],
   ['overview','Market Overview',true], ['screener','Stock Screener',true], ['ai','AI News Intelligence',true],
-  ['radar','Emerging Technology Radar',false], ['sector','Sector Intelligence',true], ['calendar','Catalyst Calendar',false],
-  ['alerts','Alerts and Watchlists',false],
+  ['radar','Emerging Technology Radar',true], ['sector','Sector Intelligence',true], ['calendar','Catalyst Calendar',true],
+  ['alerts','Alerts and Watchlists',true], ['validation','Score Validation',true],
 ];
-const S = { dash:null, derr:null, sq:'', scat:'', sdata:false, ssort:'marketCap', sdir:-1, prof:null, perr:null, pback:'screener', ai:null, aistat:null, aerr:null, ah:48, at:'', aconf:0, acat:'', amap:{}, tab:'universe', data:null, hist:null, news:null, nstat:null, nerr:null, nh:48, nt:'', ntier:4, ncat:'', q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
+const S = { val:null, valerr:null, valh:20, valmsg:'', al:null, alerr:null, alkind:'', alunread:false, almsg:'', wl:null, wadd:'', cal:null, calerr:null, calw:false, caldays:60, cdate:'', ctick:'', ctitle:'', unread:0, em:null, emerr:null, emf:'', emadd:'', emmsg:'', dash:null, derr:null, sq:'', scat:'', sdata:false, ssort:'marketCap', sdir:-1, prof:null, perr:null, pback:'screener', ai:null, aistat:null, aerr:null, ah:48, at:'', aconf:0, acat:'', amap:{}, tab:'universe', data:null, hist:null, news:null, nstat:null, nerr:null, nh:48, nt:'', ntier:4, ncat:'', q:'', cat:'', techOnly:true, sort:'ticker', dir:1, err:null };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cfg = () => { try { return JSON.parse(localStorage.getItem('tiCfg') || '{}'); } catch { return {}; } };
@@ -119,7 +120,7 @@ async function api(path, method = 'GET') {
   if (!c.url) throw new Error('Set the Worker URL in Settings first.');
   const res = await fetch(c.url.replace(/\/+$/, '') + path, { method, headers: { 'x-access-key': c.key || '' } });
   if (res.status === 401) throw new Error('Access key rejected (401).');
-  if (!res.ok) throw new Error('Worker returned HTTP ' + res.status);
+  if (!res.ok) { let m = ''; try { m = (await res.json()).error; } catch {} throw new Error(m || 'Worker returned HTTP ' + res.status); }
   return res.json();
 }
 
@@ -130,6 +131,7 @@ async function load() {
   render();
   await loadNews();
   loadDash();
+  loadAlerts();
 }
 
 async function loadNews() {
@@ -158,6 +160,26 @@ async function loadDash() {
   try { S.dash = await api('/api/intel/dashboard'); } catch (e) { S.derr = e.message; }
   if (['overview','screener','sector'].includes(S.tab)) render();
 }
+async function loadAlerts() {
+  S.alerr = null;
+  try { const q = new URLSearchParams({ limit: 100 }); if (S.alkind) q.set('kind', S.alkind); if (S.alunread) q.set('unread', '1'); [S.al, S.wl] = await Promise.all([api('/api/intel/alerts?' + q), api('/api/intel/watchlist')]); S.unread = S.al.unread; } catch (e) { S.alerr = e.message; }
+  if (['alerts', 'profile'].includes(S.tab)) render(); else tabs();
+}
+async function loadVal() {
+  S.valerr = null;
+  try { S.val = await api('/api/intel/validation'); } catch (e) { S.valerr = e.message; }
+  if (S.tab === 'validation') render();
+}
+async function loadCal() {
+  S.calerr = null;
+  try { S.cal = await api('/api/intel/calendar?days=' + S.caldays + (S.calw ? '&watch=1' : '')); } catch (e) { S.calerr = e.message; }
+  if (S.tab === 'calendar') render();
+}
+async function loadEm() {
+  S.emerr = null;
+  try { S.em = await api('/api/intel/emerging' + (S.emf ? '?status=' + encodeURIComponent(S.emf) : '')); } catch (e) { S.emerr = e.message; }
+  if (S.tab === 'radar') render();
+}
 async function openProfile(t) {
   S.pback = S.tab === 'profile' ? S.pback : S.tab; S.tab = 'profile'; S.prof = null; S.perr = null; render();
   try { S.prof = await api('/api/intel/profile?ticker=' + encodeURIComponent(t)); } catch (e) { S.perr = e.message; }
@@ -185,7 +207,7 @@ function banner() {
 
 function tabs() {
   $('tabs').innerHTML = TABS.map(([id, label, on]) =>
-    `<button data-t="${id}" class="${S.tab === id ? 'on' : ''}" ${on ? '' : 'disabled title="Planned for a later phase"'}>${esc(label)}</button>`).join('');
+    `<button data-t="${id}" class="${S.tab === id ? 'on' : ''}" ${on ? '' : 'disabled title="Planned for a later phase"'}>${esc(label)}${id === 'alerts' && S.unread > 0 ? ' (' + S.unread + ')' : ''}</button>`).join('');
 }
 
 function universeView() {
@@ -328,6 +350,24 @@ const sentChip = (s) => !s || s.score == null ? '<span class="na" title="No anal
   : `<span class="sent ${s.lowConfidence ? 's0' : sentCls(s.score)}" title="Confidence-weighted over ${s.announcements} announcements, average confidence ${s.avgConfidence}${s.lowConfidence ? '. Low confidence: mostly aggregator sources' : ''}">${sgn(s.score)}${s.lowConfidence ? '?' : ''}</span>`;
 const dBar = (n) => `<span class="bar2" title="Data completeness ${n}%"><i style="width:${Math.max(0, Math.min(100, n))}%"></i></span> <span class="muted">${n}%</span>`;
 
+const BANDS = { high_research_priority:'High research priority', moderate:'Moderate', low:'Low', very_low:'Very low', insufficient_data:'Insufficient data' };
+const scoreChip = (r) => !r ? NA : r.band === 'insufficient_data'
+  ? `<span class="chip" title="Confidence ${r.confidence}%: too much data is missing for the score to mean much">low data</span> <span class="muted">${r.score}</span>`
+  : `<span class="sent ${r.score >= 70 ? 'sp' : r.score < 30 ? 'sn' : 's0'}" title="${esc(BANDS[r.band] || '')}. Confidence ${r.confidence}%">${r.score}</span>`;
+const riskChip = (r) => !r ? NA : `<span class="sent ${r.score >= 65 ? 'sn' : r.score >= 45 ? '' : 'sp'}" style="${r.score >= 45 && r.score < 65 ? 'color:var(--warn);border-color:var(--warn)' : ''}" title="Risk ${r.score} of 100 (${esc(r.level.replace(/_/g, ' '))}). Missing data counts as risk, not as safe">${r.score}</span>`;
+function scoreBlock(sc) {
+  if (!sc) return '<p class="muted">No score: this company is not verified yet. An unverified company is never scored.</p>';
+  const o = sc.opportunity, r = sc.risk, KEY = { sentiment:'News sentiment', growth:'Revenue growth', profitability:'Profitability and cash flow', balance:'Balance sheet', momentum:'Price momentum', valuation:'Valuation', drawdown:'Drop from 52-week high', volatility:'Price volatility', leverage:'Leverage' };
+  return `<div class="banner warn">A research-prioritisation aid, not a buy or sell recommendation and not a forecast. It has not been tested against real outcomes. Missing data counts as zero points (or as risk), so a company with gaps scores worse, not neutral.</div>
+    <div class="grid"><div class="kv"><span>Research score</span><b>${scoreChip({ score:o.score, band:o.band, confidence:o.confidence })} <span style="font-size:13px">${esc(o.label)}</span></b><span>Confidence ${o.confidence}%</span></div>
+    <div class="kv"><span>Risk score (higher is riskier)</span><b>${riskChip({ score:r.score, level:r.level })}</b><span>${esc(r.level.replace(/_/g, ' '))}</span></div></div>
+    <details class="more"><summary>How these were calculated</summary>
+      <h4>Research score components</h4><table><thead><tr><th>Component</th><th>Weight</th><th>Score</th><th>Points</th></tr></thead><tbody>${o.components.map((c) => `<tr><td>${esc(KEY[c.key] || c.key)}</td><td>${plain(c.weight, 0, '%')}</td><td>${c.score == null ? NA : c.score}</td><td>${c.score == null ? '0 <span class="muted">(missing)</span>' : plain(c.points, 1)}</td></tr>`).join('')}</tbody></table>
+      ${o.notes.length ? `<ul>${o.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+      <h4>Risk components (higher is riskier)</h4><table><thead><tr><th>Component</th><th>Weight</th><th>Risk</th></tr></thead><tbody>${r.components.map((c) => `<tr><td>${esc(KEY[c.key] || c.key)}</td><td>${c.weight}%</td><td>${c.score == null ? `${c.counted} <span class="muted">(missing, counted as risk)</span>` : c.score}</td></tr>`).join('')}</tbody></table>
+      <p class="muted" style="font-size:12px">Weights are configurable on the Worker (SCORE_WEIGHTS). A daily snapshot of every score is stored so later phases can test whether the scores meant anything.</p></details>`;
+}
+
 function freshLine(f) {
   if (!f) return '';
   const p = f.prices, q = f.fundamentals;
@@ -354,20 +394,20 @@ function screenerView() {
   if (!d) return '<p class="muted">Loading...</p>';
   const cats = S.data ? S.data.categories : d.sectors.map((x) => x.category);
   let rows = d.rows.filter((r) => (!S.scat || r.categories.includes(S.scat)) && (!S.sdata || r.price != null) && (!S.sq || (r.ticker + ' ' + r.name).toLowerCase().includes(S.sq.toLowerCase())));
-  const k = S.ssort, val = (r) => k === 'sentiment' ? (r.sentiment ? r.sentiment.score : null) : r[k];
+  const k = S.ssort, val = (r) => k === 'sentiment' ? (r.sentiment ? r.sentiment.score : null) : k === 'research' ? (r.research ? r.research.score : null) : k === 'riskScore' ? (r.riskScore ? r.riskScore.score : null) : r[k];
   rows.sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return typeof x === 'string' ? x.localeCompare(y) * S.sdir : (x - y) * S.sdir; });   // missing values always last
-  const cols = [['ticker','Company'],['price','Price'],['chg1d','1d'],['perf1m','1M'],['perf3m','3M'],['perf1y','1Y'],['marketCap','Mkt cap'],['revGrowthQ','Rev growth (qtr)'],['grossMargin','Gross margin'],['ps','P/S'],['sentiment','News sentiment (7d)'],['completeness','Data']];
+  const cols = [['ticker','Company'],['price','Price'],['chg1d','1d'],['perf1m','1M'],['perf3m','3M'],['perf1y','1Y'],['marketCap','Mkt cap'],['revGrowthQ','Rev growth (qtr)'],['grossMargin','Gross margin'],['ps','P/S'],['research','Research score'],['riskScore','Risk'],['sentiment','News sentiment (7d)'],['completeness','Data']];
   return freshLine(d.freshness) + `<div class="bar"><input type="search" id="sq" placeholder="Search ticker or company" value="${esc(S.sq)}">
     <select id="scat"><option value="">All categories</option>${cats.map((c) => `<option ${S.scat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-    <select id="ssel" aria-label="Sort by">${[['marketCap',-1,'Market cap, largest first'],['perf1m',-1,'1 month, best first'],['perf1m',1,'1 month, worst first'],['perf3m',-1,'3 months, best first'],['chg1d',-1,'Today, best first'],['revGrowthQ',-1,'Revenue growth, highest first'],['grossMargin',-1,'Gross margin, highest first'],['ps',1,'Price to sales, lowest first'],['sentiment',-1,'News sentiment, highest first'],['completeness',-1,'Data completeness, most first'],['ticker',1,'Ticker A to Z']].map(([k, d, l]) => `<option value="${k}|${d}" ${S.ssort === k && S.sdir === d ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select id="ssel" aria-label="Sort by">${[['marketCap',-1,'Market cap, largest first'],['perf1m',-1,'1 month, best first'],['perf1m',1,'1 month, worst first'],['perf3m',-1,'3 months, best first'],['chg1d',-1,'Today, best first'],['revGrowthQ',-1,'Revenue growth, highest first'],['grossMargin',-1,'Gross margin, highest first'],['ps',1,'Price to sales, lowest first'],['research',-1,'Research score, highest first'],['riskScore',1,'Risk score, lowest first'],['sentiment',-1,'News sentiment, highest first'],['completeness',-1,'Data completeness, most first'],['ticker',1,'Ticker A to Z']].map(([k, d, l]) => `<option value="${k}|${d}" ${S.ssort === k && S.sdir === d ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <label><input type="checkbox" id="sdata" ${S.sdata ? 'checked' : ''}> Only companies with prices</label></div>
     <div style="overflow-x:auto"><table><thead><tr>${cols.map(([key, l]) => `<th data-ss="${key}">${l}${S.ssort === key ? (S.sdir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th>1Y trend</th></tr></thead><tbody>${rows.map((r) => `<tr data-prof="${esc(r.ticker)}">
       <td data-l="Company"><span class="tick">${esc(r.ticker)}</span> <span class="muted">${esc(r.name)}</span>${r.flags ? ` <span class="chip" style="color:var(--bad);border-color:var(--bad)" title="High-severity risk flags in the profile">${r.flags} risk</span>` : ''}</td>
       <td data-l="Price">${px(r.price)}</td><td data-l="1d">${pc(r.chg1d, 2)}</td><td data-l="1M">${pc(r.perf1m)}</td><td data-l="3M">${pc(r.perf3m)}</td><td data-l="1Y">${pc(r.perf1y)}</td>
       <td data-l="Mkt cap">${money(r.marketCap)}</td><td data-l="Rev growth">${pc(r.revGrowthQ ?? r.revGrowthFy)}${r.revGrowthQ == null && r.revGrowthFy != null ? '<span class="muted" title="Fiscal-year growth; quarterly figure not available"> FY</span>' : ''}</td>
-      <td data-l="Gross margin">${plain(r.grossMargin, 1, '%')}</td><td data-l="P/S">${plain(r.ps, 1)}</td><td data-l="Sentiment">${sentChip(r.sentiment)}</td>
-      <td data-l="Data">${dBar(r.completeness)}</td><td>${spark(r.spark)}</td></tr>`).join('') || '<tr><td colspan="13" class="muted">No matches.</td></tr>'}</tbody></table></div>
-    <p class="muted" style="font-size:12px">"n/a" means the figure could not be found, not that it is zero. Companies are never ranked or scored on data they do not have, and a low Data % means treat the row with caution. "?" after a sentiment score means low confidence (mostly aggregator sources).</p>`;
+      <td data-l="Gross margin">${plain(r.grossMargin, 1, '%')}</td><td data-l="P/S">${plain(r.ps, 1)}</td><td data-l="Research score">${scoreChip(r.research)}</td><td data-l="Risk">${riskChip(r.riskScore)}</td><td data-l="Sentiment">${sentChip(r.sentiment)}</td>
+      <td data-l="Data">${dBar(r.completeness)}</td><td>${spark(r.spark)}</td></tr>`).join('') || '<tr><td colspan="15" class="muted">No matches.</td></tr>'}</tbody></table></div>
+    <p class="muted" style="font-size:12px">"n/a" means the figure could not be found, not that it is zero. The research score is a prioritisation aid, not a recommendation: missing data counts as zero points, so a thin-data company scores low and is marked "low data". It is untested against real outcomes. "?" after a sentiment score means low confidence (mostly aggregator sources).</p>`;
 }
 
 function sectorView() {
@@ -380,6 +420,114 @@ function sectorView() {
     <p class="muted" style="font-size:12px">Medians use only companies that have the data, so a category with few priced companies is a thin sample. A company can sit in several categories. Sentiment is averaged over companies with analysed news in the last 7 days.</p>`;
 }
 
+const EMS = { discovered:'Discovered', under_review:'Under review', verified:'Verified', watchlist:'Watchlist', rejected:'Rejected' };
+const emCls = { verified:'sp', watchlist:'sp', rejected:'sn', discovered:'s0', under_review:'s0' };
+function radarView() {
+  if (S.emerr) return `<div class="banner err">Could not load the radar: ${esc(S.emerr)}</div>`;
+  const d = S.em; if (!d) return '<p class="muted">Loading...</p>';
+  const chips = ['', 'discovered', 'under_review', 'verified', 'watchlist', 'rejected'].map((k) => `<button class="act" data-emf="${k}" style="${S.emf === k ? 'border-color:var(--accent)' : ''}">${k ? EMS[k] + ' (' + (d.counts[k] || 0) + ')' : 'All'}</button>`).join(' ');
+  const acts = (i) => [
+    i.status !== 'rejected' ? `<button class="act" data-emact="verify" data-tk="${esc(i.ticker)}">${i.status === 'verified' || i.status === 'watchlist' ? 'Re-verify' : 'Verify now'}</button>` : '',
+    i.status === 'verified' ? `<button class="act" data-emact="watchlist" data-tk="${esc(i.ticker)}">Add to watchlist</button>` : '',
+    i.status === 'watchlist' ? `<button class="act" data-emact="verified-back" data-tk="${esc(i.ticker)}">Remove from watchlist</button>` : '',
+    i.status !== 'rejected' ? `<button class="act" data-emact="rejected" data-tk="${esc(i.ticker)}">Reject</button>` : `<button class="act" data-emact="discovered" data-tk="${esc(i.ticker)}">Reopen</button>`,
+  ].join(' ');
+  const card = (i) => `<div class="news">
+    <div class="meta" style="margin:0 0 6px"><b class="tick">${(i.status === 'verified' || i.status === 'watchlist') ? `<a class="link" data-prof="${esc(i.ticker)}">${esc(i.ticker)}</a>` : esc(i.ticker)}</b> <span>${esc(i.name || '')}</span>
+      <span class="sent ${emCls[i.status]}" style="min-width:0">${esc(EMS[i.status])}</span>
+      ${i.sizeClass ? `<span class="chip">${esc(i.sizeClass)}-cap</span>` : ''}${i.exchange ? `<span class="chip">${esc(i.exchange)}</span>` : ''}
+      <span class="chip">${i.source === 'manual' ? 'added by you' : 'named in ' + i.mentions + ' announcements'}</span>
+      ${i.research ? `<span title="Research score">${scoreChip(i.research)}</span><span title="Risk score">risk ${riskChip({ score:i.research.risk, level:i.research.risk >= 65 ? 'high' : i.research.risk >= 45 ? 'elevated' : 'moderate_or_low' })}</span>` : ''}
+      ${i.price != null ? `<span>${px(i.price)} ${pc(i.perf1m)} 1M</span>` : ''}</div>
+    <div class="muted" style="font-size:12px">${esc(i.reason || '')}${i.note ? ' &middot; Note: ' + esc(i.note) : ''}</div>
+    ${i.checks.length ? `<details class="more"><summary>Verification checks (${i.checks.filter((c) => c.ok).length} of ${i.checks.length} passed)</summary><ul>${i.checks.map((c) => `<li>${c.ok ? '✓' : (c.required ? '✗' : '!')} ${esc(c.name)} <span class="muted">${esc(c.detail)}</span></li>`).join('')}</ul></details>` : '<div class="muted" style="font-size:12px">Not checked yet. Verification runs automatically, or press Verify now.</div>'}
+    <div class="bar" style="margin:8px 0 0">${acts(i)}</div></div>`;
+  return `<div class="banner warn">Discovery is not a recommendation. A company only shows up here because it was named in stored news or added by you. <b>Verified</b> means only that it is SEC-registered, listed on NASDAQ, NYSE or NYSE American, has 60+ trading days of history and enough volume to trade. Unverified companies are never scored. Small companies carry high risk, and news about them is often promotional.</div>
+    <div class="bar"><input type="search" id="emadd" placeholder="Add a ticker to check (e.g. RKLB)" value="${esc(S.emadd)}" style="max-width:240px"><button class="act" id="emaddgo">Add</button><button class="act" id="emscan">Scan and verify now</button><span class="muted" style="font-size:12px">Updated ${esc(ago(d.freshness.lastRun))}</span></div>
+    ${S.emmsg ? `<div class="banner">${esc(S.emmsg)}</div>` : ''}
+    <div class="bar">${chips}</div>
+    ${d.items.length ? d.items.map(card).join('') : '<p class="muted">Nothing here yet. Candidates appear when a company outside the NASDAQ-100 is named in two or more separate announcements, or when you add one.</p>'}
+    <h3>IPO pipeline <span class="muted" style="font-size:12px;font-weight:400">SEC S-1 and F-1 filings: not listed yet, so no ticker, no verification and no score</span></h3>
+    ${d.ipoFilings.length ? `<table><thead><tr><th>Company</th><th>Form</th><th>Filed</th></tr></thead><tbody>${d.ipoFilings.map((x) => `<tr><td data-l="Company"><a class="link" href="${esc(safeHref(x.url || '#'))}" target="_blank" rel="noopener noreferrer">${esc(x.company)}</a></td><td data-l="Form">${esc(x.form)}</td><td data-l="Filed">${esc(ago(x.filedAt))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No filings stored yet (checked about once a day).</p>'}`;
+}
+
+// ---------- Phase 6: alerts, watchlist, calendar ----------
+const SEV = { high:'sn', medium:'', info:'s0' };
+const KINDS = { news:'News', move:'Price move', score:'Score change', emerging:'Emerging', earnings:'Earnings', ipo:'IPO filing' };
+const onWl = (t) => !!(S.wl && S.wl.watchlist.some((x) => x.ticker === t));
+function nextEarn(n) { return n ? `${esc(n.date)} <span class="chip" title="${n.confirmed ? 'Date from ' + esc(n.source) : 'Estimated from the last filing, about two weeks either way'}">${n.confirmed ? 'confirmed' : 'estimated'}</span>` : NA; }
+
+function alertsView() {
+  const d = S.al, w = S.wl;
+  if (S.alerr) return `<div class="banner err">Could not load alerts: ${esc(S.alerr)}</div>`;
+  if (!d) return '<p class="muted">Loading...</p>';
+  const list = d.alerts.map((a) => `<div class="news" style="${a.isRead ? 'opacity:.65' : ''}">
+    <div class="meta" style="margin:0 0 4px">${a.isRead ? '' : '<span class="dot ok" title="Unread"></span>'}<span class="sent ${SEV[a.severity] || ''}" style="min-width:0;${a.severity === 'medium' ? 'color:var(--warn);border-color:var(--warn)' : ''}">${esc(a.severity)}</span>
+      <span class="chip">${esc(KINDS[a.kind] || a.kind)}</span>${a.ticker ? `<a class="link tick" data-prof="${esc(a.ticker)}">${esc(a.ticker)}</a>` : ''}<span>${esc(ago(a.createdAt))}</span>${a.pushed ? '<span class="chip" title="Also sent to your phone">sent to phone</span>' : ''}</div>
+    <div><b>${esc(a.title)}</b></div><div class="muted" style="white-space:pre-line;font-size:13px">${esc(a.body)}</div>
+    ${a.isRead ? '' : `<div class="bar" style="margin:6px 0 0"><button class="act" data-alread="${a.id}">Mark read</button></div>`}</div>`).join('') || '<p class="muted">No alerts yet. They appear when something crosses a threshold: confirmed high-impact news, a large price move, a big score change on your watchlist, an upcoming earnings date, or an emerging-company status change.</p>';
+  const wl = w ? (w.watchlist.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Company</th><th>Price</th><th>Today</th><th>Research score</th><th>Next earnings</th><th></th></tr></thead><tbody>${w.watchlist.map((x) => `<tr>
+      <td data-l="Company"><a class="link tick" data-prof="${esc(x.ticker)}">${esc(x.ticker)}</a> <span class="muted">${esc(x.name || '')}</span>${x.viaRadar ? ' <span class="chip">via Radar</span>' : ''}</td>
+      <td data-l="Price">${px(x.price)}</td><td data-l="Today">${pc(x.chg1d, 2)}</td><td data-l="Score">${x.score ? scoreChip({ score:x.score.opportunity, band:x.score.band, confidence:x.score.confidence }) : NA}</td>
+      <td data-l="Next earnings">${nextEarn(x.nextEarnings)}</td><td>${x.viaRadar ? '' : `<button class="act" data-wlrm="${esc(x.ticker)}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Your watchlist is empty. Watchlisted companies get lower alert thresholds, earnings reminders and score-change alerts.</p>') : '';
+  const s = d.settings;
+  return `<div class="banner warn">Alerts say what happened. They are not buy or sell instructions. News alerts need a confirmed, high-confidence, high-impact announcement (watchlist: lower bar). Phone pushes go out only for important alerts, at most ${s.pushPerRun} per cycle and ${s.pushPerDay} a day (${d.pushToday} sent today).</div>
+    <h3>Watchlist</h3><div class="bar"><input type="search" id="wadd" placeholder="Add a ticker (e.g. NVDA)" value="${esc(S.wadd)}" style="max-width:220px"><button class="act" id="wladd">Add</button></div>
+    ${S.almsg ? `<div class="banner">${esc(S.almsg)}</div>` : ''}${wl}
+    <h3>Alerts <span class="muted" style="font-size:12px;font-weight:400">${d.unread} unread &middot; checked ${esc(ago(d.lastRun))}</span></h3>
+    <div class="bar"><select id="alkind"><option value="">All kinds</option>${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${S.alkind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label><input type="checkbox" id="alunread" ${S.alunread ? 'checked' : ''}> Unread only</label><button class="act" id="alreadall">Mark all read</button><button class="act" id="alrun">Check now</button></div>${list}`;
+}
+
+function validationView() {
+  const d = S.val;
+  if (S.valerr) return `<div class="banner err">Could not load validation: ${esc(S.valerr)}</div>`;
+  if (!d) return '<p class="muted">Loading...</p>';
+  const st = d.status, r = d.results[S.valh];
+  const pct = (v) => v === null || v === undefined ? 'n/a' : (v > 0 ? '+' : '') + v + '%';
+  const verdictCls = (v) => v === 'weak_evidence_positive' ? 'st-confirmed' : v === 'evidence_inverse' ? 'st-denied' : 'st-speculation';
+  const verdictTxt = { insufficient_data: 'Insufficient data', no_clear_relationship: 'No clear relationship', weak_evidence_positive: 'Weak evidence of a positive relationship', evidence_inverse: 'Scores pointed the wrong way' };
+  const need = st.earliestMeaningfulTest[S.valh];
+  const horizons = [5, 20, 60].map((h) => `<button data-vh="${h}" class="chip ${S.valh === h ? 'on' : ''}">${h}-day</button>`).join(' ');
+  const head = `<div class="banner">${esc(d.disclaimer)}</div>
+    <div class="news"><b>Recorded so far:</b> ${st.snapshots} score snapshots across ${st.days} day(s) and ${st.companies} companies${st.firstDay ? ' (' + esc(st.firstDay) + ' to ' + esc(st.lastDay) + ')' : ''}, plus ${st.sentimentEvents} analysed announcements.
+    <div class="muted" style="font-size:12px;margin-top:4px">${esc(st.note)}</div></div>
+    <div style="margin:10px 0">Follow-up window: ${horizons} <button class="act" data-vrun="${S.valh}">Recompute ${S.valh}-day now</button> <span class="muted">${esc(S.valmsg)}</span></div>`;
+  const progress = `<div class="muted" style="margin:6px 0">${need.daysRemaining > 0 ? `A meaningful ${S.valh}-day test needs about ${need.daysNeeded} days of history. ${need.daysRemaining} more day(s) to go.` : 'Enough history for a first reading at this window.'}</div>`;
+  if (!r) return head + progress + '<p class="muted">Nothing computed yet. It runs automatically once a day after there are 2+ days of snapshots, or press Recompute.</p>';
+  const sc = r.score;
+  const quint = r.quintiles ? `<h3 style="margin:14px 0 6px">Average relative return by score group</h3><table><thead><tr><th>Group</th><th>Avg return vs. median</th></tr></thead><tbody>${r.quintiles.map((q) => `<tr><td>${q.quintile === 1 ? '1 (lowest scores)' : q.quintile === 5 ? '5 (highest scores)' : q.quintile}</td><td>${pct(q.avgExcessReturnPct)}</td></tr>`).join('')}</tbody></table><div class="muted" style="font-size:12px">Top minus bottom: ${pct(r.quintiles.spreadPct)}. Group averages are noisy and are not a forecast.</div>` : '';
+  const comp = r.components.length ? `<h3 style="margin:14px 0 6px">Which components lined up with later returns</h3><table><thead><tr><th>Component</th><th>Mean rank correlation</th><th>Days</th></tr></thead><tbody>${r.components.map((c) => `<tr><td>${esc(c.key)}</td><td>${c.meanIC === null ? 'n/a' : c.meanIC}</td><td>${c.days}</td></tr>`).join('')}</tbody></table>` : '';
+  const sen = r.sentiment;
+  return head + progress + `<div class="news"><span class="chip ${verdictCls(sc.verdict)}">${esc(verdictTxt[sc.verdict] || sc.verdict)}</span>
+    <p style="margin:8px 0 4px">${esc(sc.message)}</p>
+    <div class="muted" style="font-size:12px">Mean rank correlation ${sc.meanIC === null ? 'n/a' : sc.meanIC} over ${sc.days} day(s), about ${r.typicalCompaniesPerDay} companies a day; ${sc.effectiveWindows} independent window(s); adjusted t ${sc.tAdjusted === null ? 'n/a' : sc.tAdjusted}. ${r.excludedLowConfidence} low-confidence snapshots excluded.</div></div>
+    ${quint}${comp}
+    <h3 style="margin:14px 0 6px">Announcement sentiment</h3><div class="news"><p style="margin:0 0 4px">${esc(sen.message)}</p>
+    <div class="muted" style="font-size:12px">Positive (${sen.positive.n}): ${pct(sen.positive.avgExcessReturnPct)} · Negative (${sen.negative.n}): ${pct(sen.negative.avgExcessReturnPct)} average relative return.</div></div>
+    <h3 style="margin:14px 0 6px">Risk score</h3><div class="news"><div class="muted" style="font-size:12px">${esc(r.risk.note)} Mean rank correlation: ${r.risk.meanIC === null ? 'n/a' : r.risk.meanIC}.</div></div>
+    <h3 style="margin:14px 0 6px">Caveats</h3><ul class="muted" style="font-size:12px;margin:0;padding-left:18px">${r.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+    <div class="muted" style="font-size:12px;margin-top:8px">Last computed ${esc(d.computedAt || 'never')}.</div>`;
+}
+function calendarView() {
+  const d = S.cal;
+  if (S.calerr) return `<div class="banner err">Could not load the calendar: ${esc(S.calerr)}</div>`;
+  if (!d) return '<p class="muted">Loading...</p>';
+  const groups = {}; for (const e of d.events) (groups[e.date] ||= []).push(e);
+  const dl = (n) => n === 0 ? 'today' : n === 1 ? 'tomorrow' : n < 0 ? Math.abs(n) + ' days ago' : 'in ' + n + ' days';
+  const body = Object.keys(groups).length ? Object.entries(groups).map(([date, evs]) => `<div class="news"><div class="meta" style="margin:0 0 4px"><b>${esc(new Date(date + 'T00:00:00Z').toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short', year:'numeric', timeZone:'UTC' }))}</b><span>${dl(evs[0].daysAway)}</span></div>
+    ${evs.map((e) => `<div style="margin:3px 0">${e.ticker ? `<a class="link tick" data-prof="${esc(e.ticker)}">${esc(e.ticker)}</a> ` : ''}${esc(e.title)}${e.name ? ` <span class="muted">${esc(e.name)}</span>` : ''}
+      <span class="chip ${e.confirmed ? 'st-confirmed' : 'st-speculation'}" title="${e.confirmed ? 'Date from ' + esc(e.source) : 'Estimated from the last filing, about two weeks either way'}">${e.source === 'manual' ? 'added by you' : e.confirmed ? 'confirmed' : 'estimated'}</span>${e.watched ? ' <span class="chip">watchlist</span>' : ''}
+      ${e.source === 'manual' ? `<button class="act" data-evdel="${e.id}" style="padding:1px 8px">Delete</button>` : ''}</div>`).join('')}</div>`).join('')
+    : '<p class="muted">No events in this window. Earnings dates appear once fundamentals have loaded (estimates) or a Finnhub key is set (confirmed dates).</p>';
+  return `<div class="banner ${d.finnhub ? '' : 'warn'}">${d.finnhub ? 'Earnings dates come from Finnhub where available.' : 'No Finnhub key is set on the Worker, so earnings dates are <b>estimates</b> projected from each company\'s last filing and can be two weeks out.'} Always confirm on the company's investor-relations page. Refreshed ${esc(ago(d.lastRefresh))}.</div>
+    <div class="bar"><select id="caldays">${[[30,'Next 30 days'],[60,'Next 60 days'],[90,'Next 90 days'],[180,'Next 6 months']].map(([v, l]) => `<option value="${v}" ${S.caldays == v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label><input type="checkbox" id="calw" ${S.calw ? 'checked' : ''}> Watchlist only</label><button class="act" id="calrefresh">Refresh dates</button></div>
+    ${body}
+    <h3>Add your own event</h3><div class="bar"><input type="search" id="ctick" placeholder="Ticker (optional)" value="${esc(S.ctick)}" style="max-width:150px"><input type="date" id="cdate" value="${esc(S.cdate)}"><input type="search" id="ctitle" placeholder="e.g. Investor day" value="${esc(S.ctitle)}"><button class="act" id="caladd">Add</button></div>
+    ${S.almsg ? `<div class="banner">${esc(S.almsg)}</div>` : ''}`;
+}
+
 function profileView() {
   const back = `<p><button class="act" data-t="${esc(S.pback)}">&larr; Back</button></p>`;
   if (S.perr) return back + `<div class="banner err">Could not load the profile: ${esc(S.perr)}</div>`;
@@ -390,6 +538,8 @@ function profileView() {
       <div>${p.categories.map((c) => `<span class="tag">${esc(c)}</span>`).join('')}</div></div>
       <div><span class="chip" title="${p.completeness.have} of ${p.completeness.of} key data points available">Data completeness ${p.completeness.score}%</span></div></div>
     ${p.completeness.score < 50 ? '<div class="banner warn">Less than half of the key data is available for this company. Treat everything below as partial.</div>' : ''}
+    ${p.emerging ? `<div class="banner ${p.emerging.status === 'verified' || p.emerging.status === 'watchlist' ? '' : 'warn'}"><b>Emerging company, status: ${esc(p.emerging.status.replace('_', ' '))}.</b> ${p.emerging.status === 'verified' || p.emerging.status === 'watchlist' ? 'Verified means only that it is SEC-registered, exchange-listed and tradable. It is not a recommendation.' : 'Not verified, so it is not scored and is not an opportunity.'}${p.emerging.sizeClass ? ' Size: ' + esc(p.emerging.sizeClass) + '-cap.' : ''}</div>` : ''}
+    <h3>Research score and risk</h3>${scoreBlock(p.scores)}
     <h3>Price and performance</h3>
     ${pr ? `<div class="grid">${kv('Last price', px(pr.last) + ' ' + nb(esc(pr.currency || '')), 'Updated ' + esc(ago(pr.fetchedAt)))}${kv('Today', pc(pr.chg1d, 2))}${kv('1 month', pc(pr.perf1m))}${kv('3 months', pc(pr.perf3m))}${kv('6 months', pc(pr.perf6m))}${kv('Year to date', pc(pr.perfYtd))}${kv('1 year', pc(pr.perf1y))}
       ${kv('52-week range', px(pr.low52w) + ' to ' + px(pr.high52w), pr.fromHigh == null ? '' : plain(pr.fromHigh, 1, '%') + ' from the high')}${kv('Average volume (3 months)', fin(pr.avgVolume3m) === null ? NA : Math.round(pr.avgVolume3m).toLocaleString())}</div>
@@ -408,18 +558,39 @@ function profileView() {
       ${n.sentiment ? `<span class="sent ${sentCls(n.sentiment.score)}" title="Confidence ${n.sentiment.confidence}">AI ${sgn(n.sentiment.score)}</span><span class="chip">${esc(STAT[n.sentiment.status] || n.sentiment.status)}</span>` : '<span class="chip">not analysed yet</span>'}
       ${n.reports > 1 ? `<span class="rep">${n.reports} reports, one announcement</span>` : ''}</div></div>`).join('') : '<p class="muted">No stored news for this company in the last 14 days.</p>'}
     <h3>Not available yet</h3><ul class="muted">${p.notAvailable.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-    <div class="bar"><button class="act" id="pone" data-tk="${esc(p.ticker)}">Refresh this company</button></div>
+    <div class="bar"><button class="act" id="pone" data-tk="${esc(p.ticker)}">Refresh this company</button> ${onWl(p.ticker) ? `<button class="act" data-wlrm="${esc(p.ticker)}">Remove from watchlist</button>` : `<button class="act" data-wlat="${esc(p.ticker)}">Add to watchlist</button>`}</div>
     <p class="muted" style="font-size:12px">Prices: Yahoo Finance (delayed, unofficial). Financials: SEC EDGAR XBRL filings as reported, not adjusted. Sentiment is AI-generated from headlines and is not verified. Research context only, not investment advice.</p>`;
 }
 
 function render() {
   tabs(); banner();
-  $('view').innerHTML = S.tab === 'history' ? historyView() : S.tab === 'news' ? newsView() : S.tab === 'ai' ? aiView() : S.tab === 'overview' ? overviewView() : S.tab === 'screener' ? screenerView() : S.tab === 'sector' ? sectorView() : S.tab === 'profile' ? profileView() : universeView();
+  $('view').innerHTML = S.tab === 'history' ? historyView() : S.tab === 'news' ? newsView() : S.tab === 'ai' ? aiView() : S.tab === 'overview' ? overviewView() : S.tab === 'screener' ? screenerView() : S.tab === 'sector' ? sectorView() : S.tab === 'profile' ? profileView() : S.tab === 'radar' ? radarView() : S.tab === 'alerts' ? alertsView() : S.tab === 'calendar' ? calendarView() : S.tab === 'validation' ? validationView() : universeView();
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); if (S.tab === 'news') loadNews(); if (S.tab === 'ai') loadAi(); if (['overview','screener','sector'].includes(S.tab)) loadDash(); }
+  const t = e.target.closest('[data-t]'); if (t && !t.disabled) { S.tab = t.dataset.t; render(); if (S.tab === 'news') loadNews(); if (S.tab === 'ai') loadAi(); if (['overview','screener','sector'].includes(S.tab)) loadDash(); if (S.tab === 'radar') loadEm(); if (S.tab === 'alerts') loadAlerts(); if (S.tab === 'calendar') loadCal(); if (S.tab === 'validation') loadVal(); }
+  const wla = e.target.closest('[data-wlat]'); if (wla) { try { S.almsg = ''; await api('/api/intel/watchlist/add?ticker=' + encodeURIComponent(wla.dataset.wlat), 'POST'); } catch (err) { S.perr = err.message; } await loadAlerts(); return; }
+  const wlr = e.target.closest('[data-wlrm]'); if (wlr) { try { await api('/api/intel/watchlist/remove?ticker=' + encodeURIComponent(wlr.dataset.wlrm), 'POST'); } catch (err) { S.alerr = err.message; } await loadAlerts(); return; }
+  const arr = e.target.closest('[data-alread]'); if (arr) { try { await api('/api/intel/alerts/read?id=' + arr.dataset.alread, 'POST'); } catch (err) { S.alerr = err.message; } await loadAlerts(); return; }
+  const evd = e.target.closest('[data-evdel]'); if (evd) { try { await api('/api/intel/calendar/delete?id=' + evd.dataset.evdel, 'POST'); } catch (err) { S.calerr = err.message; } await loadCal(); return; }
+  if (e.target.id === 'wladd') { try { S.almsg = ''; const r = await api('/api/intel/watchlist/add?ticker=' + encodeURIComponent(S.wadd), 'POST'); S.almsg = r.ticker + ' added to your watchlist.'; S.wadd = ''; } catch (err) { S.almsg = err.message; } await loadAlerts(); return; }
+  if (e.target.id === 'alreadall') { try { await api('/api/intel/alerts/read', 'POST'); } catch (err) { S.alerr = err.message; } await loadAlerts(); return; }
+  if (e.target.id === 'alrun') { e.target.disabled = true; e.target.textContent = 'Checking...'; try { const r = await api('/api/intel/alerts/run', 'POST'); S.almsg = r.created + ' new alert(s). Manual checks never send a phone push.'; } catch (err) { S.almsg = err.message; } await loadAlerts(); return; }
+  if (e.target.id === 'calrefresh') { e.target.disabled = true; e.target.textContent = 'Refreshing...'; try { const r = await api('/api/intel/calendar/refresh', 'POST'); S.almsg = (r.providerEvents || 0) + ' provider dates, ' + (r.estimates || 0) + ' estimates' + (r.errors && r.errors.length ? '. Problem: ' + r.errors[0] : '.'); } catch (err) { S.almsg = err.message; } await loadCal(); return; }
+  if (e.target.id === 'caladd') { try { S.almsg = ''; await api('/api/intel/calendar/add?ticker=' + encodeURIComponent(S.ctick) + '&date=' + encodeURIComponent(S.cdate) + '&title=' + encodeURIComponent(S.ctitle), 'POST'); S.ctick = S.cdate = S.ctitle = ''; S.almsg = 'Event added.'; } catch (err) { S.almsg = err.message; } await loadCal(); return; }
+  const emf = e.target.closest('[data-emf]'); if (emf) { S.emf = emf.dataset.emf; loadEm(); return; }
+  const ema = e.target.closest('[data-emact]'); if (ema) {
+    const tk = ema.dataset.tk, a = ema.dataset.emact; ema.disabled = true; S.emmsg = '';
+    try {
+      if (a === 'verify') { const r = await api('/api/intel/emerging/verify?ticker=' + encodeURIComponent(tk), 'POST'); S.emmsg = r.error ? tk + ': ' + r.error : tk + ' is now: ' + (r.status || 'unchanged').replace('_', ' ') + (r.failed && r.failed.length ? ' (failed: ' + r.failed.join('; ') + ')' : ''); }
+      else await api('/api/intel/emerging/status?ticker=' + encodeURIComponent(tk) + '&status=' + (a === 'verified-back' ? 'verified' : a), 'POST');
+    } catch (err) { S.emmsg = err.message; }
+    await loadEm(); return; }
+  if (e.target.id === 'emaddgo') { try { S.emmsg = ''; const r = await api('/api/intel/emerging/add?ticker=' + encodeURIComponent(S.emadd), 'POST'); S.emmsg = r.ticker + ' added. Verification will run on the next cycle, or press Scan and verify now.'; S.emadd = ''; } catch (err) { S.emmsg = err.message; } await loadEm(); return; }
+  if (e.target.id === 'emscan') { e.target.disabled = true; e.target.textContent = 'Working...'; try { const r = await api('/api/intel/emerging/scan', 'POST'); S.emmsg = 'Scan done: ' + (r.mentions ? r.mentions.added + ' new candidates' : 'no news scan') + ', ' + r.verified.length + ' checked.'; } catch (err) { S.emmsg = err.message; } await loadEm(); return; }
   const pr = e.target.closest('[data-prof]'); if (pr) { openProfile(pr.dataset.prof); return; }
+  const vh = e.target.closest('[data-vh]'); if (vh) { S.valh = +vh.dataset.vh; S.valmsg = ''; render(); return; }
+  const vr = e.target.closest('[data-vrun]'); if (vr) { S.valmsg = 'Computing...'; render(); api('/api/intel/validation/run?horizon=' + vr.dataset.vrun, 'POST').then(() => { S.valmsg = 'Updated.'; return loadVal(); }).catch((er) => { S.valmsg = er.message; render(); }); return; }
   const sec = e.target.closest('[data-sec]'); if (sec) { S.scat = sec.dataset.sec; S.tab = 'screener'; render(); return; }
   const ss = e.target.closest('[data-ss]'); if (ss) { const k = ss.dataset.ss; S.sdir = S.ssort === k ? -S.sdir : (k === 'ticker' ? 1 : -1); S.ssort = k; render(); return; }
   if (e.target.id === 'prefresh') { e.target.disabled = true; e.target.textContent = 'Refreshing...'; try { await api('/api/intel/profile/refresh', 'POST'); } catch (err) { S.derr = err.message; } await loadDash(); }
@@ -429,12 +600,21 @@ document.addEventListener('click', async (e) => {
   const s = e.target.closest('[data-s]'); if (s) { const k = s.dataset.s; S.dir = S.sort === k ? -S.dir : 1; S.sort = k; render(); }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'emadd') { S.emadd = e.target.value; return; }
+  if (e.target.id === 'wadd') { S.wadd = e.target.value; return; }
+  if (e.target.id === 'ctick') { S.ctick = e.target.value; return; }
+  if (e.target.id === 'cdate') { S.cdate = e.target.value; return; }
+  if (e.target.id === 'ctitle') { S.ctitle = e.target.value; return; }
   if (e.target.id === 'sq') { S.sq = e.target.value; const p = e.target.selectionStart; render(); const el = $('sq'); el.focus(); el.setSelectionRange(p, p); return; }
   if (e.target.id === 'q') { S.q = e.target.value; const p = e.target.selectionStart; render(); const el = $('q'); el.focus(); el.setSelectionRange(p, p); }
 });
 document.addEventListener('change', (e) => {
   const id = e.target.id;
   if (id === 'ssel') { const [k, d] = e.target.value.split('|'); S.ssort = k; S.sdir = Number(d); render(); return; }
+  if (id === 'alkind') { S.alkind = e.target.value; loadAlerts(); return; }
+  if (id === 'alunread') { S.alunread = e.target.checked; loadAlerts(); return; }
+  if (id === 'caldays') { S.caldays = e.target.value; loadCal(); return; }
+  if (id === 'calw') { S.calw = e.target.checked; loadCal(); return; }
   if (id === 'scat') { S.scat = e.target.value; render(); return; }
   if (id === 'sdata') { S.sdata = e.target.checked; render(); return; }
   if (id === 'nt') { S.nt = e.target.value; loadNews(); return; }
