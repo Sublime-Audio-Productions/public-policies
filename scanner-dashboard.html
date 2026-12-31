@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Swing Scanner</title>
+<style>
+  :root { --bg:#0f1419; --panel:#171e26; --line:#273140; --text:#e6edf3; --muted:#8b98a8; --accent:#4da3ff; --good:#3fb97a; --bad:#e5604d; --warn:#e0b341; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; }
+  header { padding:14px 16px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+  h1 { font-size:18px; margin:0; font-weight:600; }
+  h2 { font-size:15px; margin:0 0 8px; }
+  main { padding:14px; max-width:1100px; margin:0 auto; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
+  .muted { color:var(--muted); } .small { font-size:13px; } .fine { font-size:12px; }
+  .good { color:var(--good); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .hidden { display:none !important; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .stat { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .stat .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stat .r { font-size:12px; color:var(--muted); }
+  .stat .k { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { text-align:right; padding:6px 8px; border-top:1px solid var(--line); white-space:nowrap; font-variant-numeric:tabular-nums; }
+  th { color:var(--muted); font-weight:500; border-top:0; cursor:default; }
+  th:first-child, td:first-child { text-align:left; }
+  .scroll { overflow-x:auto; }
+  input, select, button { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:9px 10px; font:inherit; }
+  button { cursor:pointer; } button.primary { background:var(--accent); color:#06101c; border-color:var(--accent); font-weight:600; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .meter { position:relative; height:12px; background:var(--bg); border:1px solid var(--line); border-radius:6px; margin:8px 0 4px; }
+  .meter i { position:absolute; top:0; bottom:0; background:var(--accent); opacity:.35; border-radius:6px; }
+  .meter b { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--text); }
+  .meter u { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--good); text-decoration:none; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
+  .pill.win { border-color:var(--good); color:var(--good); } .pill.loss { border-color:var(--bad); color:var(--bad); } .pill.flat, .pill.open { color:var(--muted); }
+  details summary { cursor:pointer; color:var(--accent); margin:6px 0; }
+  .plan { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; background:var(--bg); }
+  .plan.long { border-left:4px solid var(--good); } .plan.short { border-left:4px solid var(--bad); }
+  .plan h3 { margin:0; font-size:16px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+  .lv { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin:10px 0; }
+  .lv div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; } .lv .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; } .lv .v { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
+  ul.why { margin:6px 0 0; padding-left:18px; color:var(--muted); font-size:13px; }
+  @media print { header, #cfg, .bar button, [data-testid=score], [data-testid=plans], [data-testid=watch], [data-testid=rest] { display:none !important; } body { background:#fff; color:#000; } .card { border:0; } }
+</style>
+</head>
+<body>
+<header><h1>Swing Scanner <span class="muted small">2 to 5 day trades</span></h1><div class="bar" style="margin:0"><button id="reload" class="primary">Scan now</button><button id="settings">Settings</button></div></header>
+<main>
+  <section id="cfg" class="card hidden" data-testid="cfg">
+    <h2>Worker address and access key</h2>
+    <p class="muted small" style="margin:0 0 8px">Saved only in this browser, the same as the other pages. Every device keeps its own copy.</p>
+    <div class="bar"><input id="wurl" placeholder="https://cfd-alerts.YOURNAME.workers.dev" style="flex:2;min-width:240px"><input id="wkey" type="password" placeholder="Access key" autocomplete="off" autocapitalize="off" style="flex:1;min-width:160px"><button id="save" class="primary">Save</button></div>
+  </section>
+  <div id="msg" class="card hidden" data-testid="msg"></div>
+
+  <section class="card" data-testid="report"><h2>Daily report <span id="repDate" class="muted small"></span></h2>
+    <div class="bar" style="margin:0 0 8px"><button id="csv" data-testid="csv">Download CSV</button><button id="print">Print</button><span class="fine muted">One row per market: the call, and where to enter, stop and take profit. The scanner also runs by itself after the US close on weekdays and saves each plan.</span></div>
+    <div class="scroll"><table id="reportTbl"></table></div>
+  </section>
+  <section class="card" data-testid="plans"><h2>Plans <span id="asOf" class="muted small"></span></h2>
+    <p class="fine muted" style="margin:0 0 10px">Each plan is a screening result on completed daily candles, not advice. Entries, stops and targets are rules of the scanner. A stop can be jumped by a gap, and overnight fees, spread and weekends are not included.</p>
+    <div id="plans">Loading...</div>
+  </section>
+  <section class="card" data-testid="watch"><h2>Waiting for a pullback</h2><div id="watch" class="small muted"></div></section>
+  <section class="card" data-testid="rest"><h2>No plan today</h2><div id="rest" class="small muted"></div></section>
+
+  <section class="card" data-testid="score"><h2>How the plans have done</h2>
+    <div id="verdict" class="small muted">Loading...</div>
+    <div class="grid" id="stats" style="margin-top:8px"></div>
+    <div class="scroll" style="margin-top:10px"><table id="bySetup"></table></div>
+    <div class="scroll" style="margin-top:10px"><table id="recent" data-testid="recent"></table></div>
+    <p id="scoreNote" class="fine muted"></p>
+  </section>
+  <p class="fine muted">Every plan the scanner makes is saved and followed on later daily candles, so this page measures itself. Machine-made screening labels are not predictions, and a leveraged CFD can lose money quickly. Anthropic, the company that makes Claude, is named in some of the news that moves these stocks; the scanner shows only mechanical readings.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const cfg = () => { try { return JSON.parse(localStorage.getItem('tiCfg') || '{}'); } catch (e) { return {}; } };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pct = (x) => x == null ? 'n/a' : (x * 100).toFixed(0) + '%';
+const rr = (x) => x == null ? 'n/a' : (x > 0 ? '+' : '') + x.toFixed(2) + 'R';
+const px = (x) => x == null ? 'n/a' : Math.abs(x) >= 100 ? x.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : x.toFixed(Math.abs(x) >= 1 ? 3 : 4);
+async function api(path, method) {
+  const c = cfg();
+  if (!c.url) throw new Error('Enter your Worker address in Settings first.');
+  let r;
+  try { r = await fetch(c.url.replace(/\/+$/, '') + path, { method: method || 'GET', headers: { 'x-access-key': c.key || '' } }); } catch (e) { throw new Error('Could not reach the Worker. Check the address in Settings.'); }
+  let j = null; try { j = await r.json(); } catch (e) { /* not JSON */ }
+  if (r.status === 401) throw new Error('The access key was not accepted. Check it in Settings.');
+  if (r.status === 404) throw new Error('The address is reachable but has no swing scanner routes (HTTP 404). Check the address, and that the updated Worker is deployed.');
+  if (!r.ok) { const e = new Error((j && j.error) || ('The Worker returned HTTP ' + r.status)); e.status = r.status; throw e; }
+  return j;
+}
+function show(msg, bad) { const m = $('msg'); if (!msg) { m.classList.add('hidden'); return; } m.className = 'card small ' + (bad ? 'bad' : 'muted'); m.textContent = msg; }
+const day = (t) => new Date(t).toISOString().slice(0, 10);
+
+function planCard(it, cfgv, watch) {
+  const p = it.plan, long = p.dir > 0, sz = it.size;
+  const tags = [p.news ? '<span class="pill ' + (Math.sign(p.news.score) === p.dir && Math.abs(p.news.score) >= 18 ? 'win' : Math.sign(p.news.score) === -p.dir && Math.abs(p.news.score) >= 18 ? 'loss' : 'flat') + '">news ' + (p.news.score > 0 ? '+' : '') + p.news.score + '</span>' : '', '<span class="pill">score ' + p.score + '</span>', '<span class="pill">RSI ' + it.rsi + '</span>', '<span class="pill">range ' + it.atrPct + '% a day</span>'].join(' ');
+  return '<div class="plan ' + (long ? 'long' : 'short') + '" data-testid="plan"><h3><span>' + esc(it.name) + ' <span class="' + (long ? 'good' : 'bad') + '">' + (long ? 'BUY' : 'SHORT') + '</span> <span class="muted small">' + esc(p.setup) + '</span></span><span>' + tags + '</span></h3>' +
+    '<div class="fine muted">Last close ' + px(it.price) + ' on ' + day(it.asOf) + '. Entry: ' + esc(p.entryType) + '.</div>' +
+    '<div class="lv"><div><div class="k">Entry</div><div class="v">' + px(p.entry) + '</div></div><div><div class="k">Stop (' + p.riskPct + '%)</div><div class="v bad">' + px(p.stop) + '</div></div><div><div class="k">Target 1 (' + p.rMult + 'R, ' + p.t1Pct + '%)</div><div class="v good">' + px(p.t1) + '</div></div><div><div class="k">Target 2 (' + (p.rMult + 1) + 'R)</div><div class="v good">' + px(p.t2) + '</div></div></div>' +
+    '<div class="small">' + (sz ? 'Size to risk ' + cfgv.riskPct + '% of ' + Number(cfgv.equity).toLocaleString() + ' (' + sz.risk + '): <b>' + sz.units + ' units</b>, about ' + Number(sz.notional).toLocaleString() + ' of exposure. ' : '') + 'Close it after ' + p.holdDays + ' trading days if neither level is hit.</div>' +
+    '<ul class="why">' + p.reasons.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+}
+
+let ROWS = [];
+function reportRows(S) {
+  const f = (p) => p ? [p.entry, p.stop, p.t1, p.t2, p.riskPct, p.score] : ['', '', '', '', '', ''];
+  const out = [];
+  for (const i of S.plans) out.push([i.name, i.plan.dir > 0 ? 'BUY' : 'SHORT', i.plan.setup, i.price, ...f(i.plan), i.plan.news ? i.plan.news.score : '', 'Enter ' + i.plan.entryType + '; close after ' + i.plan.holdDays + ' days']);
+  for (const i of S.watch) out.push([i.name, 'WAIT (' + (i.plan.dir > 0 ? 'limit buy' : 'limit short') + ')', i.plan.setup, i.price, ...f(i.plan), i.plan.news ? i.plan.news.score : '', 'Only if price comes back to the entry']);
+  for (const i of S.none) out.push([i.name, 'NO TRADE', '', i.price, '', '', '', '', '', '', '', i.why]);
+  for (const i of S.skipped) out.push([i.name, 'SKIPPED', '', '', '', '', '', '', '', '', '', i.why]);
+  return out;
+}
+const REP_HEAD = ['Market', 'Call', 'Setup', 'Last close', 'Entry', 'Stop', 'Target 1', 'Target 2', 'Risk %', 'Score', 'News', 'Note'];
+function renderReport(S) {
+  ROWS = reportRows(S);
+  const first = S.plans[0] || S.watch[0] || S.none[0];
+  $('repDate').textContent = first ? 'Daily candles up to ' + day(first.asOf || S.asOf) : '';
+  $('reportTbl').innerHTML = '<tr>' + REP_HEAD.map(x => '<th>' + x + '</th>').join('') + '</tr>' + ROWS.map(r => '<tr><td>' + esc(r[0]) + '</td><td class="' + (/^BUY/.test(r[1]) ? 'good' : /^SHORT/.test(r[1]) ? 'bad' : /^WAIT/.test(r[1]) ? 'warn' : 'muted') + '"><b>' + esc(r[1]) + '</b></td><td>' + esc(r[2]) + '</td>' + [3, 4, 5, 6, 7].map(k => '<td>' + (r[k] === '' ? '' : px(+r[k])) + '</td>').join('') + '<td>' + (r[8] === '' ? '' : r[8] + '%') + '</td><td>' + r[9] + '</td><td>' + (r[10] === '' ? '' : (r[10] > 0 ? '+' : '') + r[10]) + '</td><td style="white-space:normal;text-align:left;min-width:180px" class="fine muted">' + esc(r[11]) + '</td></tr>').join('');
+}
+$('csv').onclick = () => {
+  const q = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
+  const text = [REP_HEAD, ...ROWS].map(r => r.map(q).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = 'swing-report-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+};
+$('print').onclick = () => window.print();
+function renderScan(S) {
+  renderReport(S);
+  $('asOf').textContent = 'Daily candles up to ' + (S.plans[0] ? day(S.plans[0].asOf) : S.watch[0] ? day(S.watch[0].asOf) : day(S.asOf)) + (S.cached ? ' (saved result)' : '');
+  $('plans').innerHTML = S.plans.length ? S.plans.map(i => planCard(i, S.cfg)).join('') : '<div class="small muted">No market has a plan that clears your minimum score of ' + S.cfg.minScore + ' right now.</div>';
+  $('watch').innerHTML = S.watch.length ? S.watch.map(i => '<div style="padding:6px 0;border-top:1px solid var(--line)"><b>' + esc(i.name) + '</b> ' + (i.plan.dir > 0 ? '<span class="good">uptrend</span>' : '<span class="bad">downtrend</span>') + ': price ' + px(i.price) + ' is stretched. A limit ' + (i.plan.dir > 0 ? 'buy' : 'short') + ' at the 20 day average <b>' + px(i.plan.entry) + '</b> would have its stop at ' + px(i.plan.stop) + ' and target 1 at ' + px(i.plan.t1) + '.</div>').join('') : 'None.';
+  const rest = S.none.map(i => '<div><b>' + esc(i.name) + '</b>: ' + esc(i.why) + '</div>').concat(S.skipped.map(i => '<div class="warn"><b>' + esc(i.name) + '</b> skipped: ' + esc(i.why) + '</div>'));
+  $('rest').innerHTML = rest.join('') || 'None.';
+}
+function renderScore(S) {
+  const o = S.overall;
+  $('verdict').textContent = S.verdict;
+  const tile = (k, v, r) => '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="r">' + (r || '') + '</div></div>';
+  $('stats').innerHTML = tile('Finished plans', o.n, o.open + ' still open, ' + o.unfilled + ' never filled') + tile('Target 1 first', pct(o.winRate), o.n ? 'range ' + pct(o.lo) + ' to ' + pct(o.hi) + ' (break-even about ' + pct(S.breakEvenWin) + ')' : '') + tile('Average result', rr(o.avgR), 'per finished plan, before fees') + tile('Distinct days', S.days, 'plans from different days');
+  const grp = (title, list) => '<tr><th>' + title + '</th><th>Plans</th><th>Target 1 first</th><th>Avg R</th></tr>' + list.map(g => '<tr><td>' + esc(g.key) + '</td><td>' + g.n + '</td><td>' + pct(g.winRate) + '</td><td>' + rr(g.avgR) + '</td></tr>').join('');
+  $('bySetup').innerHTML = S.groups.setup.length ? grp('Setup', S.groups.setup) + grp('Direction', S.groups.side) + grp('News', S.groups.news) : '<tr><td class="muted">No finished plans yet.</td></tr>';
+  $('recent').innerHTML = '<tr><th>Date</th><th>Market</th><th>Side</th><th>Setup</th><th>Entry</th><th>Result</th></tr>' + S.recent.slice(0, 15).map(r => '<tr><td>' + day(r.ts) + '</td><td>' + esc(r.name) + '</td><td>' + (r.dir > 0 ? 'Buy' : 'Short') + '</td><td>' + esc(r.setup) + '</td><td>' + px(r.entry) + '</td><td><span class="pill ' + (r.status === 'target' ? 'win' : r.status === 'stop' ? 'loss' : 'flat') + '">' + esc(r.status) + (r.r_final != null ? ' ' + rr(r.r_final) : '') + '</span></td></tr>').join('');
+  $('scoreNote').textContent = S.note;
+}
+async function load(refresh) {
+  show('');
+  try { renderScan(await api('/api/swing/scan' + (refresh ? '?refresh=1' : ''))); }
+  catch (e) { show(e.message, true); $('reportTbl').innerHTML = ''; $('plans').textContent = 'Nothing to show yet.'; $('watch').textContent = ''; $('rest').textContent = ''; }
+  try { renderScore(await api('/api/swing/summary')); }
+  catch (e) { if (e.status === 503) { $('verdict').textContent = e.message; } else if (!$('msg').textContent) show(e.message, true); }
+}
+$('reload').onclick = () => load(true);
+$('settings').onclick = () => { const c = cfg(); $('wurl').value = c.url || ''; $('wkey').value = c.key || ''; $('cfg').classList.toggle('hidden'); };
+$('save').onclick = () => { localStorage.setItem('tiCfg', JSON.stringify({ url: $('wurl').value.trim(), key: $('wkey').value })); $('cfg').classList.add('hidden'); load(); };
+if (!cfg().url) { $('cfg').classList.remove('hidden'); $('plans').textContent = 'Enter your Worker address and access key above.'; } else load();
+</script>
+</body>
+</html>
