@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex">
+<title>Trading hub</title>
+<style>
+:root { --bg:#f4f6f8; --panel:#fff; --text:#1b2430; --muted:#5d6772; --line:#d9dee4; --accent:#2f6fdb; --ink:#1b2430;
+  --up:#1f8a5c; --down:#c23b4d; --up-bg:#dff3ea; --down-bg:#fbe3e6; --mkt-bg:#fbf0d9; --own-bg:#e0ecf8; --grey-bg:#eef0f2; --warn-bg:#fff4d6; }
+@media (prefers-color-scheme: dark) { :root { --bg:#12151a; --panel:#1b2027; --text:#e8ecf1; --muted:#9aa6b2; --line:#2e3640; --accent:#6ea2ff; --up:#46c38d; --down:#ff7083; --warn-bg:#3a3214; } }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+body { display:flex; flex-direction:column; }
+header { display:flex; align-items:center; gap:10px; padding:calc(env(safe-area-inset-top) + 8px) 14px 8px; border-bottom:1px solid var(--line); background:var(--panel); }
+header h1 { font-size:17px; margin:0; flex:1; }
+button, .btn { font:inherit; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:7px 12px; min-height:40px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; }
+button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+input, select { font:inherit; font-size:16px; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px; min-height:40px; width:100%; }
+main { flex:1; min-height:0; position:relative; }
+.pane { display:none; position:absolute; inset:0; overflow:auto; -webkit-overflow-scrolling:touch; }
+.pane.show { display:block; }
+.pane iframe { width:100%; height:calc(100% - 44px); border:0; background:#fff; display:block; }
+.framebar { display:flex; gap:10px; align-items:center; padding:6px 12px; font-size:13px; color:var(--muted); height:44px; border-bottom:1px solid var(--line); background:var(--panel); }
+.framebar a { color:var(--accent); margin-left:auto; }
+nav { display:flex; overflow-x:auto; border-top:1px solid var(--line); background:var(--panel); padding:0 4px calc(env(safe-area-inset-bottom) + 2px); }
+nav button { flex:1 1 0; min-width:0; border:0; border-radius:0; background:transparent; color:var(--muted); flex-direction:column; gap:2px; font-size:12px; padding:8px 6px; }
+nav button.on { color:var(--accent); background:transparent; font-weight:700; box-shadow:inset 0 2px 0 var(--accent); }
+nav button span { font-size:19px; line-height:1; }
+@media (min-width: 900px) { nav { order:1; border-top:0; border-bottom:1px solid var(--line); } main { order:2; } }
+.wrap { max-width:1100px; margin:0 auto; padding:14px; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:0 0 12px; }
+.muted { color:var(--muted); font-size:13px; }
+.seg { display:flex; gap:6px; overflow-x:auto; padding-bottom:8px; margin-bottom:6px; }
+.seg button { flex:0 0 auto; }
+.tbl { overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel); margin-bottom:12px; }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th, td { padding:7px 10px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:600; font-size:12px; position:sticky; top:0; background:var(--panel); }
+th:first-child, td:first-child { text-align:left; position:sticky; left:0; background:var(--panel); }
+td.l, th.l { text-align:left; white-space:normal; }
+.up { color:var(--up); font-weight:600; } .down { color:var(--down); font-weight:600; }
+.c-up { background:var(--up-bg) !important; color:var(--ink) !important; } .c-down { background:var(--down-bg) !important; color:var(--ink) !important; }
+.c-mkt { background:var(--mkt-bg) !important; color:var(--ink) !important; } .c-own { background:var(--own-bg) !important; color:var(--ink) !important; }
+.c-grey { background:var(--grey-bg) !important; color:#5d6772 !important; } .c-strong { background:var(--up); color:#fff !important; font-weight:700; }
+.chip { display:inline-block; padding:1px 9px; border-radius:10px; font-size:12px; margin:0 4px 2px 0; color:var(--ink); }
+.chip.good { background:var(--up-bg); } .chip.bad { background:var(--down-bg); } .chip.macro { background:var(--mkt-bg); } .chip.neutral, .chip.grey { background:var(--grey-bg); color:#5d6772; }
+.g-ai { color:#7c5cc4; font-weight:600; } .g-cyber { color:#3b82c4; font-weight:600; } .g-idx { color:#6b7785; font-weight:600; } .g-com { color:#d98a2b; font-weight:600; } .g-phys { color:#4a9a6a; font-weight:600; }
+.split { display:flex; height:10px; border-radius:5px; overflow:hidden; margin:6px 0; background:var(--grey-bg); }
+.split i { display:block; height:100%; } .split .m { background:#d9a441; } .split .o { background:#3b82c4; }
+.legend span { display:inline-block; padding:2px 9px; margin:0 6px 4px 0; border-radius:10px; font-size:12px; color:var(--ink); }
+.warn { background:var(--warn-bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:12px; }
+.note { border-left:4px solid var(--down); }
+details summary { cursor:pointer; padding:4px 0; } ul { padding-left:18px; margin:6px 0; } li { margin:3px 0; }
+a { color:var(--accent); }
+.bars { display:grid; grid-template-columns:auto 1fr auto; gap:3px 8px; align-items:center; font-size:13px; }
+.bars div.b { height:8px; border-radius:4px; background:var(--grey-bg); overflow:hidden; } .bars div.b i { display:block; height:100%; background:var(--up); }
+.drawer { position:absolute; inset:0; z-index:5; background:var(--bg); overflow:auto; display:none; } .drawer.show { display:block; }
+label { display:block; font-size:13px; color:var(--muted); margin:10px 0 3px; }
+</style>
+</head>
+<body>
+<header><h1>Trading hub</h1><span class="muted" id="age"></span><button id="gear" aria-label="Settings">⚙ Settings</button></header>
+<main id="main">
+  <div class="pane" id="p-alerts"></div><div class="pane" id="p-score"></div><div class="pane" id="p-swing"></div>
+  <div class="pane" id="p-intel"></div><div class="pane" id="p-day"></div><div class="pane" id="p-insight"></div>
+  <div class="drawer" id="drawer"><div class="wrap">
+    <h2 style="margin-top:0">Settings</h2>
+    <p class="muted">Saved only in this browser. The Worker address and access key are the same ones your other pages use (they share the entry called <code>tiCfg</code> when they are on the same site).</p>
+    <label>Worker address</label><input id="s-url" placeholder="https://cfd-alerts.YOURNAME.workers.dev" autocapitalize="off" autocomplete="off">
+    <label>Access key</label><input id="s-key" type="password" autocomplete="off" placeholder="the ACCESS_KEY you set on the Worker">
+    <h3>Pages in the tabs</h3><p class="muted">Leave blank to use the default. Use a full address if a page lives somewhere else.</p>
+    <label>Alert scorecard</label><input id="s-score" placeholder="alert-scorecard.html" autocapitalize="off">
+    <label>Swing scanner</label><input id="s-swing" placeholder="swing-scanner.html" autocapitalize="off">
+    <label>Nasdaq tech-intel</label><input id="s-intel" placeholder="nasdaq-tech-intel.html" autocapitalize="off">
+    <label>Day trade scanner</label><input id="s-day" placeholder="dip-scanner-claude.html" autocapitalize="off">
+    <p style="display:flex;gap:10px;margin-top:16px"><button class="on" id="s-save">Save</button><button id="s-close">Close</button></p>
+  </div></div>
+</main>
+<nav id="nav"></nav>
+<script>
+(function () {
+'use strict';
+const $ = (id) => document.getElementById(id);
+const DEFAULTS = { score: 'alert-scorecard.html', swing: 'swing-scanner.html', intel: 'nasdaq-tech-intel.html', day: 'dip-scanner-claude.html' };
+const TABS = [['alerts', '🔔', 'Alerts'], ['score', '📈', 'Scorecard'], ['swing', '🎯', 'Swing'], ['intel', '🧠', 'Intel'], ['day', '⚡', 'Day'], ['insight', '🔬', 'Insight']];
+const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+const cfg = () => load('tiCfg'); const pages = () => Object.assign({}, DEFAULTS, Object.fromEntries(Object.entries(load('hubPages')).filter(([, v]) => v)));
+
+// ---- safe element builder: text only, never HTML, because headlines come from the internet ----
+function h(tag, attrs) {
+  const e = document.createElement(tag);
+  if (attrs) for (const k of Object.keys(attrs)) { const v = attrs[k]; if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k === 'on') { for (const ev of Object.keys(v)) e.addEventListener(ev, v[ev]); } else e.setAttribute(k, v); }
+  for (let i = 2; i < arguments.length; i++) { const c = arguments[i]; if (c == null || c === false) continue; if (Array.isArray(c)) c.forEach((x) => x != null && e.append(x.nodeType ? x : document.createTextNode(String(x)))); else e.append(c.nodeType ? c : document.createTextNode(String(c))); }
+  return e;
+}
+const safeUrl = (u) => { try { const x = new URL(String(u)); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href : null; } catch (e) { return null; } };
+const num = (x) => typeof x === 'number' && isFinite(x);
+const sgn = (x, d = 1, suf = '') => num(x) ? (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d) + suf : 'n/a';
+const dir = (x) => num(x) ? (x > 0 ? 'up' : x < 0 ? 'down' : '') : '';
+const pct = (x, d = 0) => num(x) ? (x * 100).toFixed(d) + '%' : 'n/a';
+const GROUP = { 'AI stocks': 'g-ai', 'Cybersecurity': 'g-cyber', 'Indexes': 'g-idx', 'Commodities': 'g-com', 'Physical media': 'g-phys' };
+const TONE = { earnings_beat: 'good', guidance_up: 'good', analyst_upgrade: 'good', ai_demand: 'good', product_launch: 'good', buyback_dividend: 'good', earnings_miss: 'bad', guidance_cut: 'bad', analyst_downgrade: 'bad', export_controls: 'bad', cyber_incident: 'bad', lawsuit_regulation: 'bad', layoffs_restructuring: 'bad', debt_distress: 'bad', supply_disruption: 'bad', tariff_trade: 'macro', fed_rates: 'macro', geopolitics: 'macro', china_demand: 'macro', weather_crop: 'macro' };
+const chip = (t) => h('span', { class: 'chip ' + (TONE[t] || 'neutral'), text: String(t).replace(/_/g, ' ') });
+const zClass = (z) => !num(z) ? '' : Math.abs(z) >= 2 ? (z > 0 ? 'c-up' : 'c-down') : '';
+const scoreClass = (v) => !num(v) ? '' : v >= 75 ? 'c-strong' : v >= 55 ? 'c-up' : 'c-grey';
+const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 2 ? 'just now' : m < 90 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+function table(head, rows, opts) {
+  opts = opts || {};
+  return h('div', { class: 'tbl' }, h('table', null, h('thead', null, h('tr', null, head.map((c, i) => h('th', { class: (opts.left || []).includes(i) ? 'l' : '', text: c })))), h('tbody', null, rows)));
+}
+const td = (content, cls) => h('td', { class: cls || '' }, content);
+
+// ---- tabs ----
+let current = 'insight'; const built = {};
+function frame(id, url, label) {
+  const p = $('p-' + id); if (built[id]) return; built[id] = true;
+  const full = id === 'alerts' ? (cfg().url || '').replace(/\/+$/, '') + '/' : url;
+  if (id === 'alerts' && !cfg().url) { p.append(h('div', { class: 'wrap' }, h('div', { class: 'card' }, 'Add your Worker address in Settings to show the alerts app here.'))); return; }
+  p.append(h('div', { class: 'framebar' }, h('span', { text: label }), h('a', { href: full, target: '_blank', rel: 'noopener', text: 'Open on its own ↗' })), h('iframe', { src: full, title: label, loading: 'lazy', referrerpolicy: 'no-referrer-when-downgrade' }));
+}
+function show(id) {
+  current = id; history.replaceState(null, '', '#' + id);
+  document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('show', p.id === 'p-' + id));
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+  const P = pages();
+  if (id === 'alerts') frame('alerts', '', 'CFD alerts');
+  if (id === 'score') frame('score', P.score, 'Alert scorecard');
+  if (id === 'swing') frame('swing', P.swing, 'Swing scanner');
+  if (id === 'intel') frame('intel', P.intel, 'Nasdaq tech-intel');
+  if (id === 'day') frame('day', P.day, 'Day trade scanner');
+  if (id === 'insight') loadInsight(false);
+}
+$('nav').append(...TABS.map(([id, ico, lab]) => h('button', { 'data-id': id, on: { click: () => show(id) } }, h('span', { text: ico }), lab)));
+
+// ---- Price Insight (native) ----
+let snap = null, at = 0, view = 'overview';
+async function loadInsight(force) {
+  const P = $('p-insight');
+  if (snap && !force) { renderInsight(); return; }
+  const c = cfg();
+  if (!c.url || !c.key) { P.replaceChildren(h('div', { class: 'wrap' }, h('div', { class: 'card' }, h('b', { text: 'Add your Worker address and access key in Settings.' }), h('p', { class: 'muted', text: 'Price Insight results are read from your Worker, like the other pages.' })))); return; }
+  P.replaceChildren(h('div', { class: 'wrap' }, h('p', { class: 'muted', text: 'Loading…' })));
+  try {
+    const r = await fetch(c.url.replace(/\/+$/, '') + '/api/insight', { headers: { 'x-access-key': c.key } });
+    if (r.status === 401) throw new Error('The Worker refused the access key.');
+    if (!r.ok) throw new Error('The Worker answered ' + r.status + '.');
+    const j = await r.json();
+    if (j.empty) { snap = null; P.replaceChildren(h('div', { class: 'wrap' }, h('div', { class: 'card' }, h('b', { text: 'Nothing published yet.' }), h('p', { text: 'On your Mac, in the Price Insight folder, run:' }), h('code', { text: 'python -m pinsight publish' }), h('p', { class: 'muted', text: 'It sends a read-only summary of the latest results. Run it after each update to refresh this tab.' })))); return; }
+    snap = j.data; at = j.at; $('age').textContent = 'Insight ' + ago(at); renderInsight();
+  } catch (e) { P.replaceChildren(h('div', { class: 'wrap' }, h('div', { class: 'warn', text: String(e.message || e) }), h('button', { on: { click: () => loadInsight(true) }, text: 'Try again' }))); }
+}
+const VIEWS = [['overview', 'Overview'], ['moves', 'Big moves'], ['events', 'What moves prices'], ['predict', 'Can it predict?'], ['screen', 'Screener'], ['mine', 'Your alerts'], ['checks', 'Data checks']];
+function renderInsight() {
+  const P = $('p-insight'); const m = snap.meta || {};
+  const stale = Date.now() - at > 3 * 86400000;
+  const body = h('div', { class: 'wrap' },
+    stale ? h('div', { class: 'warn', text: 'This summary was published ' + ago(at) + '. Run update, analyze and publish on your Mac to refresh it.' }) : null,
+    h('div', { class: 'legend' }, h('span', { class: 'c-up', text: 'up / helps' }), h('span', { class: 'c-down', text: 'down / hurts' }), h('span', { class: 'c-mkt', text: 'explained by the broad market' }), h('span', { class: 'c-own', text: 'specific to this market' }), h('span', { class: 'c-grey', text: 'not reliable / describes the move' })),
+    h('p', { class: 'muted', text: 'Prices to ' + (m.prices_to || '?') + ' · ' + (m.markets || '?') + ' markets · ' + (m.headlines || 0).toLocaleString() + ' headlines. These are patterns in past data. They are not forecasts or advice, and a pattern is not proof of cause.' }),
+    h('div', { class: 'seg' }, VIEWS.map(([id, lab]) => h('button', { class: id === view ? 'on' : '', on: { click: () => { view = id; renderInsight(); } }, text: lab }))),
+    h('div', { id: 'view' }));
+  P.replaceChildren(body);
+  ({ overview, moves, events, predict, screen, mine, checks })[view](body.querySelector('#view'));
+  $('age').textContent = 'Insight ' + ago(at);
+}
+function overview(el) {
+  const rows = (snap.overview || []).slice().sort((a, b) => (a.category || '').localeCompare(b.category || ''));
+  el.append(table(['Market', 'Group', 'Last', '1 day', '5 days', '20 days', 'vs usual', 'Big 90d', 'Headlines 5d', 'Tone 5d'], rows.map((r) => h('tr', null,
+    td(r.name || r.market), td(h('span', { class: GROUP[r.category] || '', text: r.category || '' })), td(num(r.close) ? r.close.toLocaleString(undefined, { maximumFractionDigits: 2 }) : 'n/a'),
+    td(sgn(r.ret_1d_pct, 1, '%'), dir(r.ret_1d_pct)), td(sgn(r.ret_5d_pct, 1, '%'), dir(r.ret_5d_pct)), td(sgn(r.ret_20d_pct, 1, '%'), dir(r.ret_20d_pct)),
+    td(num(r.z) ? sgn(r.z, 1, '×') : 'n/a', zClass(r.z)), td(String(r.big_moves_90d ?? '')), td(String(r.news_5d ?? '')), td(sgn(r.tone_5d, 2), dir(r.tone_5d)))), { left: [1] }));
+  el.append(h('p', { class: 'muted', text: '"vs usual" is the last day’s move in units of the previous 20 days’ typical daily swing. Tone is a crude word-list average over the headlines.' }));
+}
+function moves(el) {
+  const list = snap.big_moves || [];
+  if (!list.length) { el.append(h('div', { class: 'card', text: 'No big moves in this summary.' })); return; }
+  list.forEach((mv) => {
+    const a = Math.abs(mv.explained_pct || 0), b = Math.abs(mv.resid_pct || 0), tot = a + b || 1;
+    el.append(h('div', { class: 'card' },
+      h('div', null, h('b', { text: (mv.name || mv.market) + ' ' }), h('span', { class: dir(mv.ret_pct), text: sgn(mv.ret_pct, 1, '%') }), h('span', { class: 'muted', text: '  ·  ' + mv.date + '  ·  ' }), h('span', { class: GROUP[mv.category] || '', text: mv.category || '' })),
+      h('div', { class: 'split', title: 'amber: explained by the market · blue: specific' }, h('i', { class: 'm', style: 'width:' + (100 * a / tot).toFixed(0) + '%' }), h('i', { class: 'o', style: 'width:' + (100 * b / tot).toFixed(0) + '%' })),
+      h('div', { class: 'muted' }, h('span', { class: 'chip macro', text: 'market ' + sgn(mv.explained_pct, 1, '%') }), h('span', { class: 'chip', style: 'background:var(--own-bg)', text: 'specific ' + sgn(mv.resid_pct, 1, '%') })),
+      h('p', { text: mv.story || '' }),
+      (mv.headlines || []).length ? h('details', null, h('summary', { text: (mv.headlines.length) + ' headline' + (mv.headlines.length > 1 ? 's' : '') + ' around it' }), h('ul', null, mv.headlines.map((x) => { const u = safeUrl(x.url); return h('li', null, u ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer', text: x.title }) : x.title, h('span', { class: 'muted', text: ' — ' + (x.source || 'unknown') + ' ' }), x.price_report ? h('span', { class: 'chip grey', text: 'describes the move itself' }) : null, x.macro ? h('span', { class: 'chip macro', text: 'market-wide' }) : null, (x.tags || []).map(chip)); }))) : null));
+  });
+}
+function events(el) {
+  const ev = snap.events || [];
+  if (!ev.length) { el.append(h('div', { class: 'card', text: 'No kind of news stood out after correcting for testing many at once. That is a common and honest result.' })); return; }
+  el.append(table(['News kind', 'Scope', 'Days', 'Avg unexplained move', 'Days up', 'Markets agree', 'q'], ev.map((e) => h('tr', null, td(chip(e.event), 'l'), td(e.scope), td(String(e.n_days)), td(sgn(e.avg_move_bp, 0, ' bp'), dir(e.avg_move_bp)), td(pct(e.share_up)), td(pct(e.consistent)), td(num(e.q) ? (e.q < 0.001 ? '<0.001' : e.q.toFixed(3)) : 'n/a', num(e.q) && e.q < 0.05 ? 'c-up' : 'c-grey'))), { left: [0] }));
+  el.append(h('p', { class: 'muted', text: 'q is the chance of seeing this by luck after allowing for the many kinds of news tested. Small q (green) is worth trusting; the rest is probably noise. "Unexplained" means after removing what the broad market explained.' }));
+}
+function predict(el) {
+  (snap.models || []).forEach((m) => {
+    const best = Object.entries(m.models || {}).map(([n, v]) => n + ': ' + (num(v.auc) ? v.auc.toFixed(2) + ' (' + (num(v.auc_lo) ? v.auc_lo.toFixed(2) : '?') + '–' + (num(v.auc_hi) ? v.auc_hi.toFixed(2) : '?') + ')' : 'n/a')).join(' · ');
+    const none = /^No reliable signal/.test(m.verdict || '');
+    el.append(h('div', { class: 'card' }, h('div', null, h('b', { text: (m.task === 'next_day' ? 'Next-day direction' : 'Big-move day') + ' · ' + m.scope }), h('span', { class: 'muted', text: '  ' + (m.n_rows || 0).toLocaleString() + ' rows' })), h('div', { class: none ? 'chip grey' : 'chip good', text: m.verdict || '' }), h('div', { class: 'muted', text: 'Accuracy score (0.50 = coin flip): ' + best })));
+  });
+  const bt = snap.backtest || {};
+  el.append(h('h3', { text: 'If you had traded a news rule (walk-forward, after costs)' }));
+  if ((bt.rules || []).length) el.append(table(['Headline kind', 'Trades', 'Winning', 'Avg per trade (bp)', 'Range (bp)', 'Reading'], bt.rules.map((r) => h('tr', null, td(chip(r.tag), 'l'), td(String(r.trades)), td(pct(r.hit_rate)), td(sgn(r.avg_bp_after_cost, 0), dir(r.avg_bp_after_cost)), td(sgn(r.lo_bp, 0) + ' to ' + sgn(r.hi_bp, 0)), td(r.verdict || '', /^Promising/.test(r.verdict || '') ? 'c-up l' : 'c-grey l'))), { left: [0, 5] }));
+  if (bt.note) el.append(h('p', { class: 'muted', text: bt.note }));
+}
+function screen(el) {
+  const sc = snap.screener;
+  if (!sc || !(sc.rows || []).length) { el.append(h('div', { class: 'card' }, 'No screen published yet. On your Mac run ', h('code', { text: 'python -m pinsight screen' }), ' and then ', h('code', { text: 'python -m pinsight publish' }), '.')); return; }
+  const by = window.__rank || 'catalyst';
+  el.append(h('div', { class: 'seg' }, ['catalyst', 'turnaround', 'momentum', 'event'].map((k) => h('button', { class: k === by ? 'on' : '', on: { click: () => { window.__rank = k; renderInsight(); } }, text: k[0].toUpperCase() + k.slice(1) }))));
+  el.append(h('p', { class: 'muted', text: 'A ranking to research from, not a list to buy. Screened ' + sc.n + ' stocks' + (sc.at ? ' on ' + new Date(sc.at * 1000).toLocaleDateString() : '') + '. Short interest can be weeks old.' }));
+  sc.rows.slice().sort((a, b) => (b[by] || 0) - (a[by] || 0)).slice(0, 25).forEach((r) => {
+    const scores = ['catalyst', 'turnaround', 'momentum', 'event'];
+    el.append(h('div', { class: 'card' },
+      h('div', null, h('b', { text: r.ticker + ' ' }), h('span', { class: 'muted', text: (r.name && r.name !== r.ticker ? r.name + ' · ' : '') + (num(r.last) ? r.last.toFixed(2) : '') + ' · ' + (r.as_of || '') })),
+      h('div', { class: 'bars' }, scores.map((k) => [h('span', { text: k }), h('div', { class: 'b' }, h('i', { style: 'width:' + Math.min(100, r[k] || 0) + '%' })), h('span', { class: scoreClass(r[k]) + ' chip', text: String(Math.round(r[k] || 0)) })]).flat()),
+      h('div', { class: 'muted', style: 'margin-top:6px' }, '3 mo ', h('span', { class: dir(r.ret_3m), text: sgn(num(r.ret_3m) ? r.ret_3m * 100 : null, 0, '%') }), ' · 12 mo ', h('span', { class: dir(r.ret_12m), text: sgn(num(r.ret_12m) ? r.ret_12m * 100 : null, 0, '%') }), ' · from 2-yr high ', h('span', { class: 'down', text: sgn(num(r.drawdown) ? r.drawdown * 100 : null, 0, '%') }), ' · short ', pct(r.short_float)),
+      r.next_event ? h('div', { class: 'chip macro', text: 'Next: ' + r.next_event }) : null,
+      (r.warnings || []).map((w) => h('div', { class: 'warn', style: 'margin:6px 0 0', text: '⚠ ' + w })),
+      h('details', null, h('summary', { text: 'Why it scored this way' }), h('ul', null, scores.map((k) => h('li', null, h('b', { text: k + ' ' + Math.round(r[k] || 0) + ': ' }), ((r.reasons || {})[k] || []).join('; ') || 'no points'))))));
+  });
+}
+function mine(el) {
+  const wk = snap.worker;
+  if (!wk || !wk.sources) { el.append(h('div', { class: 'card' }, 'No alert history imported into Price Insight yet. See its README ("Your Worker’s alert history").')); return; }
+  Object.entries(wk.sources).forEach(([name, s]) => {
+    el.append(h('h3', { text: (name === 'alerts' ? 'Alerts' : 'Swing plans') + ' · ' + s.n + ' finished · ' + s.first + ' to ' + s.last }));
+    (s.blocks || []).forEach((b) => { el.append(h('b', { text: b.title })); el.append(table(['Group', 'Plans', 'Winning', 'Likely range', 'Average R', 'Note'], b.rows.map((r) => h('tr', null, td(r.group, 'l'), td(String(r.n)), td(pct(r.win_rate)), td(num(r.win_lo) ? pct(r.win_lo) + ' to ' + pct(r.win_hi) : 'n/a'), td(sgn(r.avg_r, 2), dir(r.avg_r)), td(r.note || '', 'l'))), { left: [0, 5] })); });
+  });
+  el.append(h('p', { class: 'muted', text: 'R means multiples of the planned risk. Small groups say little.' }));
+}
+function checks(el) {
+  const c = snap.checks, m = snap.meta || {};
+  el.append(h('div', { class: 'card' }, h('div', null, h('b', { text: 'Published ' }), new Date(at).toLocaleString()), h('div', { class: 'muted', text: 'Analysis ran ' + (m.analysis_at ? new Date(m.analysis_at * 1000).toLocaleString() : 'n/a') + ' · data ' + (m.first_date || '?') + ' to ' + (m.last_date || '?') })));
+  if (c) el.append(h('div', { class: c.price_disagreements_30d ? 'warn' : 'card' }, c.price_disagreements_30d ? c.price_disagreements_30d + ' market-day(s) in the last 30 days where Yahoo and a broker differ by more than the allowed tolerance' + (c.latest ? ' (latest: ' + c.latest.market + ' on ' + c.latest.date + ')' : '') + '. Details are in the Price Insight app.' : 'Yahoo and the broker feeds agree on the last 30 days.'));
+}
+
+// ---- settings ----
+function openSettings() { const c = cfg(), P = load('hubPages'); $('s-url').value = c.url || ''; $('s-key').value = c.key || ''; ['score', 'swing', 'intel', 'day'].forEach((k) => { $('s-' + k).value = P[k] || ''; }); $('drawer').classList.add('show'); }
+$('gear').onclick = openSettings; $('s-close').onclick = () => $('drawer').classList.remove('show');
+$('s-save').onclick = () => {
+  const c = cfg(); c.url = $('s-url').value.trim(); c.key = $('s-key').value; save('tiCfg', c);
+  const P = {}; ['score', 'swing', 'intel', 'day'].forEach((k) => { const v = $('s-' + k).value.trim(); if (v) P[k] = v; }); save('hubPages', P);
+  $('drawer').classList.remove('show'); Object.keys(built).forEach((k) => { built[k] = false; $('p-' + k).replaceChildren(); }); snap = null; show(current);
+};
+const start = (location.hash || '').slice(1); show(TABS.some((t) => t[0] === start) ? start : 'insight');
+if (!cfg().url) openSettings();
+})();
+</script>
+</body>
+</html>
